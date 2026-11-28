@@ -192,7 +192,8 @@ local function newExhaustChain(params, sampleRate, lengthScale)
 	local muffler = clamp(params.muffler or 0.3, 0, 1)
 	lengthScale = lengthScale or 1
 	local function delayMs(length)
-		return 2 * math.max(0.05, length or 0.5) * lengthScale * sampleRate / SPEED_OF_SOUND
+		-- Slightly shorter exhaust paths lift the tube resonances without adding gain.
+		return 2 * math.max(0.05, length or 0.5) * lengthScale * 0.97 * sampleRate / SPEED_OF_SOUND
 	end
 	return {
 		collector = makeDelay(delayMs(params.collectorLength), -0.13, 3200, sampleRate),
@@ -789,10 +790,10 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local engineScreamSignal = 0
 		if engineScreamGain > 0 then
 			self.engineScreamCounter += 1
-			-- Let the LFA harmonic rise gently through the middle and upper rev range.
-			-- The 9,000 RPM redline reaches only a 10% pitch lift, not a level boost.
-			local screamPitchBlend = clamp((rpmFraction - 0.50) / 0.50, 0, 1)
-			local screamPitchLift = 1 + 0.10 * screamPitchBlend * screamPitchBlend * (3 - 2 * screamPitchBlend)
+			-- A modest rise through mid/high RPM; this changes pitch only, not level.
+			-- At the 9,000 RPM redline the added lift is 11%.
+			local screamPitchBlend = clamp((rpmFraction - 0.45) / 0.55, 0, 1)
+			local screamPitchLift = 1 + 0.11 * screamPitchBlend * screamPitchBlend * (3 - 2 * screamPitchBlend)
 			local screamTargetHz = clamp(rpm * engineScreamOrderHzPerRpm * screamPitchLift, 650, 2700)
 			if self.engineScreamCounter % 64 == 1
 				or math.abs(screamTargetHz - self.engineScreamHz) > 90 then
@@ -808,7 +809,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		self.intakeCounter += 1
 		local redline = math.max(1800, p.redline or 6800)
 		local highRevFactor = clamp((redline - 2500) / 6500, 0, 1)
-		local topFormantHz = clamp(350 + (redline - 4000) * 0.05, 380, 850)
+		local topFormantHz = clamp(360 + (redline - 4000) * 0.052, 390, 880)
 		local rpmPosition = clamp(rpm / redline, 0, 1)
 		local targetFormantHz = 210
 			+ (topFormantHz - 210) * math.pow(rpmPosition, 1.2)
