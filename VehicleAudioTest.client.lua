@@ -118,10 +118,11 @@ local function applySoundOptionsTo(target, windBase, popsBase, gearWhineBase)
 	target.engineSoundEnabled = engineSoundEnabled
 	target.exhaustSoundEnabled = exhaustSoundEnabled
 	target.engineExhaustMix = engineExhaustMix
-	-- The cabin profile adds windshield/body filtering and less wind; mix balance remains independent.
+	-- Keep the original mic field synchronized for compatibility with older callers.
+	target.mic = engineExhaustMix
+	-- Listening perspective is handled separately by the cabin profile and wind/room mix.
 	target.cabin = inCabin and 1 or 0
 	target.cabinMix = inCabin and 0.78 or 0
-	target.mic = inCabin and 0.42 or 0.22
 	target.room = inCabin and 0.06 or 0.10
 end
 
