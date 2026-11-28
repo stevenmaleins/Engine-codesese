@@ -192,13 +192,19 @@ local function newExhaustChain(params, sampleRate, lengthScale)
 	local muffler = clamp(params.muffler or 0.3, 0, 1)
 	lengthScale = lengthScale or 1
 	local function delayMs(length)
-		-- Slightly shorter exhaust paths lift the tube resonances without adding gain.
-		return 2 * math.max(0.05, length or 0.5) * lengthScale * 0.97 * sampleRate / SPEED_OF_SOUND
+		-- Keep the original tube lengths; high-RPM pitch lift is applied dynamically.
+		return 2 * math.max(0.05, length or 0.5) * lengthScale * sampleRate / SPEED_OF_SOUND
 	end
+	local collector = makeDelay(delayMs(params.collectorLength), -0.13, 3200, sampleRate)
+	local chamber = makeDelay(delayMs(params.chamber), 0.12, 1900, sampleRate)
+	local tail = makeDelay(delayMs(params.tailLength), -0.10, 3600 - 1300 * muffler, sampleRate)
 	return {
-		collector = makeDelay(delayMs(params.collectorLength), -0.13, 3200, sampleRate),
-		chamber = makeDelay(delayMs(params.chamber), 0.12, 1900, sampleRate),
-		tail = makeDelay(delayMs(params.tailLength), -0.10, 3600 - 1300 * muffler, sampleRate),
+		collector = collector,
+		chamber = chamber,
+		tail = tail,
+		collectorBaseDelay = collector.delay,
+		chamberBaseDelay = chamber.delay,
+		tailBaseDelay = tail.delay,
 		muffler = muffler,
 		chamberGain = params.chamberGain or 0.5,
 		exhaustRaw = clamp(params.exhaustRaw or 0, 0, 1),
@@ -604,6 +610,19 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local gearRatio = gear > 0 and (p.gears[gear] or 1) or 1
 		local kmh = speed * 3.6
 		local rpmFraction = clamp(rpm / math.max(1, p.redline), 0, 1.5)
+		-- Begin the pitch rise only in the upper 40% of the rev range.
+		local highRpmPitchBlend = clamp((rpmFraction - 0.60) / 0.40, 0, 1)
+		highRpmPitchBlend = highRpmPitchBlend * highRpmPitchBlend
+			* (3 - 2 * highRpmPitchBlend)
+		local highRpmPitchMultiplier = 1 + 0.25 * highRpmPitchBlend
+		-- Retune the existing exhaust tubes without adding another sound layer.
+		-- 0.8x delay at redline corresponds to a 1.25x resonance frequency.
+		local exhaustDelayScale = 1 / highRpmPitchMultiplier
+		for _, chain in ipairs(self.chains) do
+			chain.collector.delay = chain.collectorBaseDelay * exhaustDelayScale
+			chain.chamber.delay = chain.chamberBaseDelay * exhaustDelayScale
+			chain.tail.delay = chain.tailBaseDelay * exhaustDelayScale
+		end
 		local boostWhine = 0
 		local superGulp = 0
 		local noise = self.rng:NextNumber(-1, 1)
@@ -790,11 +809,8 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local engineScreamSignal = 0
 		if engineScreamGain > 0 then
 			self.engineScreamCounter += 1
-			-- A modest rise through mid/high RPM; this changes pitch only, not level.
-			-- At the 9,000 RPM redline the added lift is 11%.
-			local screamPitchBlend = clamp((rpmFraction - 0.45) / 0.55, 0, 1)
-			local screamPitchLift = 1 + 0.11 * screamPitchBlend * screamPitchBlend * (3 - 2 * screamPitchBlend)
-			local screamTargetHz = clamp(rpm * engineScreamOrderHzPerRpm * screamPitchLift, 650, 2700)
+			-- The scream's center frequency rises up to 25% at high RPM; level is unchanged here.
+			local screamTargetHz = clamp(rpm * engineScreamOrderHzPerRpm * highRpmPitchMultiplier, 650, 3400)
 			if self.engineScreamCounter % 64 == 1
 				or math.abs(screamTargetHz - self.engineScreamHz) > 90 then
 				self.engineScreamHz += (screamTargetHz - self.engineScreamHz) * 0.28
@@ -809,10 +825,11 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		self.intakeCounter += 1
 		local redline = math.max(1800, p.redline or 6800)
 		local highRevFactor = clamp((redline - 2500) / 6500, 0, 1)
-		local topFormantHz = clamp(360 + (redline - 4000) * 0.052, 390, 880)
+		local topFormantHz = clamp(360 + (redline - 4000) * 0.05, 380, 850)
 		local rpmPosition = clamp(rpm / redline, 0, 1)
-		local targetFormantHz = 210
-			+ (topFormantHz - 210) * math.pow(rpmPosition, 1.2)
+		local targetFormantHz = (210
+			+ (topFormantHz - 210) * math.pow(rpmPosition, 1.2))
+			* highRpmPitchMultiplier
 		if self.intakeCounter % 64 == 1
 			or math.abs(targetFormantHz - self.intakeFormantHz) > 45 then
 			self.intakeFormantHz += (targetFormantHz - self.intakeFormantHz) * 0.35
@@ -1306,10 +1323,13 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- to overdrive the exhaust channel that already has the desired character.
 		local engineBusOutputGain = clamp(p.engineBusOutputGain or 1, 0, 2)
 		local exhaustBusOutputGain = clamp(p.exhaustBusOutputGain or 1, 0, 2)
-		local engineRawLeft = (engineLayerLeft + windLeft + tyre) * engineBusOutputGain
-		local engineRawRight = (engineLayerRight + windRight + tyre * 0.98) * engineBusOutputGain
-		local exhaustRawLeft = exhaustLayerLeft * exhaustBusOutputGain
-		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain
+		-- Slightly taper level as the boosted high-RPM harmonics come in, so pitch
+		-- does not turn into a loudness increase. This trim is zero below 60% RPM.
+		local highRpmLevelTrim = 1 - 0.10 * highRpmPitchBlend
+		local engineRawLeft = (engineLayerLeft + windLeft + tyre) * engineBusOutputGain * highRpmLevelTrim
+		local engineRawRight = (engineLayerRight + windRight + tyre * 0.98) * engineBusOutputGain * highRpmLevelTrim
+		local exhaustRawLeft = exhaustLayerLeft * exhaustBusOutputGain * highRpmLevelTrim
+		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain * highRpmLevelTrim
 
 		if renderBuses then
 			-- Synthesize all three physical buses in one pass through the expensive DSP.
