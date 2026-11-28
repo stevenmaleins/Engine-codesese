@@ -794,7 +794,7 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 			end
 
 			-- Track throttle with a quick attack and a short, smooth overrun fade.
-			local whineLoadTarget = math.max(load, 0.12 * rpmFraction)
+			local whineLoadTarget = load
 			local whineLoadTau = whineLoadTarget > self.superWhineLoad and 0.025 or 0.085
 			self.superWhineLoad += (whineLoadTarget - self.superWhineLoad)
 				* (1 - math.exp(-1 / (whineLoadTau * sampleRate)))
@@ -829,7 +829,7 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 				* (1 - math.exp(-1 / (0.15 * sampleRate)))
 			local rpmContour = 0.78 + 0.12 * math.cos(rpmFraction * TAU * 1.2)
 			local rpmMix = math.pow(math.min(1, rpmFraction * 1.1), 1.8)
-			local loadMix = 0.24 + 0.76 * math.pow(mechanicalLoad, 0.72)
+			local loadMix = 0.06 + 0.94 * math.pow(mechanicalLoad, 0.72)
 			local superGain = (p.whine or 0) * self.superWhineDriven
 				* loadMix * rpmMix * rpmContour * 0.16
 			boostWhine = superWave * superGain + bump * superGain * 0.30
