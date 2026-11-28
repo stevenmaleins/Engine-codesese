@@ -8,7 +8,7 @@ local RunService = game:GetService("RunService")
 local AudioOutput = {}
 AudioOutput.__index = AudioOutput
 
-local MAX_RENDER_BLOCK = 512
+local MAX_RENDER_BLOCK = 1024
 
 local function makeListenerOutput(listener)
 	local existingWires = {}
