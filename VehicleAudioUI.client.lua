@@ -2,8 +2,8 @@
 -- Studio test-bench UI for VehicleAudioTest.client.lua.
 -- Put this LocalScript beside VehicleAudioTest.client.lua in StarterPlayerScripts.
 --
--- Visual overhaul. The bridge, the commands (SelectEngine, SetWindEnabled,
--- SetWindLevel, SetBackfireEnabled) and the snapshot fields are unchanged.
+-- VehicleAudioTest.client.lua owns the sound state; this UI sends commands
+-- and renders the latest snapshot, including engine/exhaust and cabin/outside controls.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
