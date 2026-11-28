@@ -1,12 +1,9 @@
---!strict
 -- LFA A-Chassis audio adapter.
 -- Parent this folder under A-Chassis Tune > A-Chassis Interface.
 -- A-Chassis remains responsible for vehicle physics and live RPM/gear telemetry.
 
-local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local player = Players.LocalPlayer
 local modules = script.Parent
 local interface = modules.Parent
 
@@ -68,7 +65,7 @@ assert(transmissionPart, "[LFA Audio] Body.Transmission BasePart was not found")
 
 -- Use the vehicle's A-Chassis tune only to normalize boost telemetry. The LFA
 -- sound preset remains naturally aspirated and does not add turbo/supercharger audio.
-local vehicleTune = nil
+local vehicleTune: any = nil
 local tuneModule = car:FindFirstChild("A-Chassis Tune")
 if tuneModule and tuneModule:IsA("ModuleScript") then
 	local tuneOk, tuneResult = pcall(require, tuneModule)
