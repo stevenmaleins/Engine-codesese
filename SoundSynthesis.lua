@@ -1234,12 +1234,12 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		-- With both buses on, the established overall balance stays almost unchanged.
 		local engineSoloGain = 1 + 0.45 * (1 - self.exhaustBusMix)
 		local engineCoreMix = 0.72 + 0.28 * math.sqrt(load)
-		-- Apply the engine-side balance to the complete engine/body signal, including
-		-- the added combustion core, just as the reference worklet scales its engine layer.
-		local engineLayerLeft = (engineAux + bodyOut + engineCoreLeft * engineCoreMix)
-			* engineBalanceGain * self.engineBusMix * engineSoloGain
-		local engineLayerRight = (engineAux + bodyOut + engineCoreRight * engineCoreMix)
-			* engineBalanceGain * self.engineBusMix * engineSoloGain
+		-- Scale the engine voice and added combustion core with the reference balance.
+		-- Keep the low body resonance as its own engine-bus layer, like the source worklet.
+		local engineLayerLeft = ((engineAux + engineCoreLeft * engineCoreMix) * engineBalanceGain + bodyOut)
+			* self.engineBusMix * engineSoloGain
+		local engineLayerRight = ((engineAux + engineCoreRight * engineCoreMix) * engineBalanceGain + bodyOut)
+			* self.engineBusMix * engineSoloGain
 		-- Afterfire is part of the exhaust path and follows the exhaust-side balance.
 		local exhaustPop = pop * exhaustBalanceGain
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
