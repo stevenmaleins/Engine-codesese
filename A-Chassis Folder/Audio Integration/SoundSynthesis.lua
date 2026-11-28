@@ -1338,7 +1338,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- Keep the exhaust's main hollow body, but restore the singing V10 harmonic
 		-- that otherwise only reaches the engine-bay bus. This is the same filtered
 		-- real-header signal (not an oscillator), so both emitters share one pitch.
-		local exhaustScreamGain = engineScreamGain * (0.25 + 0.40 * exhaustScreamBlend)
+		local exhaustScreamGain = engineScreamGain * 0.65 * exhaustScreamBlend
 		local exhaustScream = engineScreamSignal * exhaustScreamGain
 		-- Trade a little low/mid bed for this detail so the exhaust does not simply
 		-- get louder as the high harmonic emerges.
