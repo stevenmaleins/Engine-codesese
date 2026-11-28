@@ -215,15 +215,12 @@ local function newExhaustChain(params, sampleRate, lengthScale)
 		radLp = 0,
 		radCoef = coefficient(sampleRate, 58),
 		previous = 0,
-		fifthOrderFilter = newBiquad(),
-		tenthOrderFilter = newBiquad(),
-		fifthOrderHz = 0,
-		tenthOrderHz = 0,
-		harmonicCounter = 0,
+		upperAir = 0,
+		upperAirCoef = coefficient(sampleRate, 10500),
 	}
 end
 
-local function processExhaust(chain, input, load, fifthOrderHz, tenthOrderHz, detailBlend, sampleRate)
+local function processExhaust(chain, input, load, detailBlend, sampleRate)
 	local collector = delayProcess(chain.collector, input)
 	chain.mufLp += chain.mufLpCoef * (collector - chain.mufLp)
 	local chamber = delayProcess(chain.chamber, chain.mufLp)
@@ -236,27 +233,20 @@ local function processExhaust(chain, input, load, fifthOrderHz, tenthOrderHz, de
 	local scaled = differentiated * (0.9 + 0.35 * (1 - chain.muffler))
 	local clipped = scaled > 0 and (2.2 * tanh(scaled / 2.2))
 		or (2.2 * tanh(0.7 * scaled / 2.2) / 0.7)
-	-- Follow the exhaust's own fifth and tenth firing orders. These filters
-	-- listen to the real exhaust pulse waveform before its final low-pass stage;
-	-- they are not oscillators and do not borrow the engine-bay scream signal.
-	chain.harmonicCounter += 1
-	if chain.harmonicCounter % 64 == 1 then
-		chain.fifthOrderHz += (fifthOrderHz - chain.fifthOrderHz) * 0.30
-		chain.tenthOrderHz += (tenthOrderHz - chain.tenthOrderHz) * 0.30
-		setBandpass(chain.fifthOrderFilter, sampleRate, chain.fifthOrderHz, 2.2)
-		setBandpass(chain.tenthOrderFilter, sampleRate, chain.tenthOrderHz, 1.7)
-	end
-	local fifthOrder = processBiquad(chain.fifthOrderFilter, clipped)
-	local tenthOrder = processBiquad(chain.tenthOrderFilter, clipped)
+	-- Keep the complete pipe/muffler body as the low and middle voice.
 	chain.air += chain.airCoef * (clipped - chain.air)
 	chain.radLp += chain.radCoef * (chain.air - chain.radLp)
 	local exhaustBody = (chain.air - chain.radLp)
 		* (0.55 - 0.22 * chain.muffler) * (1 - 0.55 * chain.muffler)
-	-- Rebalance the existing body against the upper-order pulse detail. The
-	-- detail is deliberately restrained so this changes timbre, not overall gain.
-	local bodyGain = 1 - 0.08 * detailBlend
-	local harmonicDetail = (fifthOrder * 0.16 + tenthOrder * 0.09) * detailBlend
-	return exhaustBody * bodyGain + harmonicDetail
+	-- In parallel, retain the exhaust pulse's own upper spectrum. This is a
+	-- broad band from above the body filter to 10.5 kHz, not a copied engine tone
+	-- or a pair of narrow synthetic notes. It carries the natural firing harmonics
+	-- through the standalone exhaust output while leaving the hollow body intact.
+	chain.upperAir += chain.upperAirCoef * (clipped - chain.upperAir)
+	local exhaustUpperBand = chain.upperAir - chain.air
+	local upperBandGain = 0.42 * detailBlend
+	local bodyGain = 1 - 0.10 * detailBlend
+	return exhaustBody * bodyGain + exhaustUpperBand * upperBandGain
 end
 
 function SoundSynthesis.new(params, sampleRate)
@@ -816,19 +806,16 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			end
 		end
 
-		-- The 10-cylinder four-stroke firing rate is cylinders * RPM / 120.
-		-- Emphasize its 5th and 10th orders inside the exhaust pulse path.
-		local firingRateHz = (#p.firing / 120) * rpm
-		local exhaustFifthOrderHz = clamp(firingRateHz * 5 * highRpmPitchMultiplier, 350, sampleRate * 0.42)
-		local exhaustTenthOrderHz = clamp(firingRateHz * 10 * highRpmPitchMultiplier, 700, sampleRate * 0.42)
-		local exhaustDetailBlend = clamp((rpmFraction - 0.48) / 0.52, 0, 1)
+		-- Blend a broad upper band from the exhaust's own pulse spectrum as the
+		-- V10 crosses into its midrange howl, with the most detail near redline.
+		local exhaustDetailBlend = clamp((rpmFraction - 0.45) / 0.55, 0, 1)
 		exhaustDetailBlend = exhaustDetailBlend * exhaustDetailBlend
 			* (3 - 2 * exhaustDetailBlend)
-		-- Run both exhaust paths with matching order tracking, preserving stereo bank detail.
+		-- Both exhaust banks keep the same body/upper-band balance and pitch curve.
 		local exhaustL = processExhaust(self.chains[1], headerLeft, load,
-			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend, sampleRate)
+			exhaustDetailBlend, sampleRate)
 		local exhaustR = processExhaust(self.chains[2], headerRight, load,
-			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend, sampleRate)
+			exhaustDetailBlend, sampleRate)
 
 		-- Match the reference radiation point: body coloration comes from the
 		-- same header signal after turbo attenuation, not the raw unfiltered pulses.
