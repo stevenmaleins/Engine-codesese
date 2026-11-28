@@ -223,7 +223,7 @@ local function newExhaustChain(params, sampleRate, lengthScale)
 	}
 end
 
-local function processExhaust(chain, input, load, fifthOrderHz, tenthOrderHz, detailBlend)
+local function processExhaust(chain, input, load, fifthOrderHz, tenthOrderHz, detailBlend, sampleRate)
 	local collector = delayProcess(chain.collector, input)
 	chain.mufLp += chain.mufLpCoef * (collector - chain.mufLp)
 	local chamber = delayProcess(chain.chamber, chain.mufLp)
@@ -240,13 +240,11 @@ local function processExhaust(chain, input, load, fifthOrderHz, tenthOrderHz, de
 	-- listen to the real exhaust pulse waveform before its final low-pass stage;
 	-- they are not oscillators and do not borrow the engine-bay scream signal.
 	chain.harmonicCounter += 1
-	if chain.harmonicCounter % 64 == 1
-		or math.abs(fifthOrderHz - chain.fifthOrderHz) > 90
-		or math.abs(tenthOrderHz - chain.tenthOrderHz) > 150 then
+	if chain.harmonicCounter % 64 == 1 then
 		chain.fifthOrderHz += (fifthOrderHz - chain.fifthOrderHz) * 0.30
 		chain.tenthOrderHz += (tenthOrderHz - chain.tenthOrderHz) * 0.30
-		setBandpass(chain.fifthOrderFilter, 48000, chain.fifthOrderHz, 2.2)
-		setBandpass(chain.tenthOrderFilter, 48000, chain.tenthOrderHz, 1.7)
+		setBandpass(chain.fifthOrderFilter, sampleRate, chain.fifthOrderHz, 2.2)
+		setBandpass(chain.tenthOrderFilter, sampleRate, chain.tenthOrderHz, 1.7)
 	end
 	local fifthOrder = processBiquad(chain.fifthOrderFilter, clipped)
 	local tenthOrder = processBiquad(chain.tenthOrderFilter, clipped)
@@ -828,7 +826,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			* (3 - 2 * exhaustDetailBlend)
 		-- Run both exhaust paths with matching order tracking, preserving stereo bank detail.
 		local exhaustL = processExhaust(self.chains[1], headerLeft, load,
-			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend)
+			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend, sampleRate)
 		local exhaustR = processExhaust(self.chains[2], headerRight, load,
 			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend)
 
