@@ -99,6 +99,7 @@ params.exhaustSoundEnabled = true
 params.transmissionSoundEnabled = false
 params.engineBusOutputGain = 1.45
 params.exhaustBusOutputGain = 0.92
+params.rearEngineFeedGain = 0.80
 
 local camera = workspace.CurrentCamera
 while not camera do
