@@ -1,0 +1,53 @@
+# A-Chassis LFA Audio Integration
+
+This folder is a separate, LFA-only adapter package. It does not replace or edit the original A-Chassis scripts.
+
+## Install into Roblox Studio
+
+Open the uploaded `lfa.rbxm` model in Studio. In Explorer, find:
+
+`Car > A-Chassis Tune > A-Chassis Interface`
+
+Create a Folder there named **Audio Integration**. Then create these six **ModuleScripts** inside it, and paste in the matching file contents from this GitHub folder:
+
+- `LFAEnginePreset.lua` → ModuleScript named `LFAEnginePreset`
+- `EngineFiring.lua` → ModuleScript named `EngineFiring`
+- `GearboxConfig.lua` → ModuleScript named `GearboxConfig`
+- `EngineConfig.lua` → ModuleScript named `EngineConfig`
+- `SoundSynthesis.lua` → ModuleScript named `SoundSynthesis`
+- `AudioOutput.lua` → ModuleScript named `AudioOutput`
+
+Also create one **LocalScript** in that same folder named `LFAAudio`, and paste in the contents of `LFAAudio.client.lua`. The `.client.lua` suffix is just the repository's filename convention; in Studio it must be a LocalScript.
+
+Do not put the folder inside the car's Body or inside the A-Chassis Tune ModuleScript itself. It belongs under the **A-Chassis Interface** object, as shown above.
+
+Keep the following original chassis scripts unchanged:
+- `A-Chassis Tune`
+- `Drive.2`
+- `Initialize`
+- `MiscWeld`
+
+## What it connects
+
+- `Body.Engine`: engine/intake/body sound bus
+- `Body.Exhaust`: exhaust and afterfire sound bus
+- `Body.Transmission`: straight-cut gearbox whine bus
+
+The adapter reads A-Chassis RPM, throttle, gear, clutch, torque, boost and velocity values. It does **not** run `EngineSimulation` or change the chassis physics. The first fixed sound profile is the existing **Lexus LFA (4.8 V10)** profile: naturally aspirated V10, 72-degree bank angle, even crank, 9,000 RPM sound redline and six-speed sequential gearbox. The LFA audio profile is independent from the checked-in generic A-Chassis tune; the vehicle's physics tune may still need a separate LFA-specific setup.
+
+No audio UI is added. Existing `Sound` objects below the three named source parts are muted locally only after all procedural emitters start successfully, and their previous volumes are restored when the interface is removed.
+
+## Important Roblox limitation
+
+The current `AudioOutput` implementation uses `AudioStreamWriter`. Roblox documents this API as Studio-only and unavailable in Team Create. This integration is therefore for **local Roblox Studio testing**; it is not a working published-game/multiplayer audio solution with the current output backend. See the [AudioStreamWriter documentation](https://create.roblox.com/docs/reference/engine/classes/AudioStreamWriter).
+
+The adapter creates three independent synthesis instances so each bus can be spatialized at its own BasePart. This is intentionally simple for the first LFA test; performance should be profiled in Studio before adding more simultaneous cars.
+
+## First test
+
+1. Start a local Play test in Studio and sit in the LFA's driver seat.
+2. Open **View > Output** and look for `[LFA Audio] Procedural V10 engine, exhaust and transmission emitters are ready.`
+3. If startup fails, check the first `[LFA Audio]` warning in Output. The adapter checks for the exact `Body.Engine`, `Body.Exhaust`, and `Body.Transmission` BaseParts.
+4. Test idle, free revving, acceleration, shifts and moving away from the car to check the three spatial source positions.
+
+This has not yet been executed in Roblox Studio. Test it locally before using or merging the integration.
