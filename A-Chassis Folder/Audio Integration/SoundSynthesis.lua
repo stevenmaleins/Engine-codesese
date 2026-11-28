@@ -615,6 +615,11 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		highRpmPitchBlend = highRpmPitchBlend * highRpmPitchBlend
 			* (3 - 2 * highRpmPitchBlend)
 		local highRpmPitchMultiplier = 1 + 0.25 * highRpmPitchBlend
+		-- Begin bringing the same header-derived singing harmonic into the exhaust
+		-- near the 4,500 RPM crossover, then blend it fully by redline.
+		local exhaustScreamBlend = clamp((rpmFraction - 0.48) / 0.52, 0, 1)
+		exhaustScreamBlend = exhaustScreamBlend * exhaustScreamBlend
+			* (3 - 2 * exhaustScreamBlend)
 		-- Retune the existing exhaust tubes without adding another sound layer.
 		-- 0.8x delay at redline corresponds to a 1.25x resonance frequency.
 		local exhaustDelayScale = 1 / highRpmPitchMultiplier
@@ -1330,10 +1335,18 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			* self.engineBusMix
 		local engineLayerRight = engineLayerLeft
 		local transmissionLayer = gearLayer * self.transmissionBusMix
+		-- Keep the exhaust's main hollow body, but restore the singing V10 harmonic
+		-- that otherwise only reaches the engine-bay bus. This is the same filtered
+		-- real-header signal (not an oscillator), so both emitters share one pitch.
+		local exhaustScreamGain = engineScreamGain * (0.25 + 0.40 * exhaustScreamBlend)
+		local exhaustScream = engineScreamSignal * exhaustScreamGain
+		-- Trade a little low/mid bed for this detail so the exhaust does not simply
+		-- get louder as the high harmonic emerges.
+		local exhaustBedGain = 1 - 0.08 * exhaustScreamBlend
 		-- Afterfire is part of the exhaust path and follows the exhaust-side balance.
 		local exhaustPop = pop * exhaustBalanceGain
-		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
-		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
+		local exhaustLayerLeft = (exhaustLeft * exhaustBedGain + exhaustPop + exhaustScream) * self.exhaustBusMix
+		local exhaustLayerRight = (exhaustRight * exhaustBedGain + exhaustPop + exhaustScream) * self.exhaustBusMix
 		-- Independent output trims keep the engine bay present without having
 		-- to overdrive the exhaust channel that already has the desired character.
 		local engineBusOutputGain = clamp(p.engineBusOutputGain or 1, 0, 2)
