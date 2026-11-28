@@ -286,6 +286,8 @@ function SoundSynthesis.new(params, sampleRate)
 		tickDecay = math.exp(-1 / (0.0007 * sampleRate)),
 		intakeFormant = newBiquad(),
 		intakeFormantHz = 0,
+		intakeFormant2 = newBiquad(),
+		intakeFormant2Hz = 0,
 		intakeCounter = 0,
 		clipEnv = {0, 0},
 		bovFlow = 0,
@@ -309,16 +311,21 @@ function SoundSynthesis.new(params, sampleRate)
 		headers = headers,
 		chains = chains,
 		rng = Random.new(17391),
-		intakeLine = makeDelay(2 * (params.intakeLength or 0.3) * sampleRate / SPEED_OF_SOUND, -0.10, 1850, sampleRate),
+		intakeLine = makeDelay(2 * (params.intakeLength or 0.3) * sampleRate / SPEED_OF_SOUND, -0.10,
+			params.engineBayProfile == "lfaV10" and 2700 or 1850, sampleRate),
 		intakeLp = 0,
-		intakeLpCoef = coefficient(sampleRate, 760),
+		intakeLpCoef = coefficient(sampleRate,
+			params.engineBayProfile == "lfaV10" and 2300 or 760),
 		blockLp = 0,
 		blockLpCoef = coefficient(sampleRate, 112),
 		bodyLp = {0, 0},
 		bodyLpCoef = {coefficient(sampleRate, 110), coefficient(sampleRate, 225)},
 		enginePresenceFilter = newBiquad(),
 		enginePresenceHz = 0,
+		enginePresenceUpperFilter = newBiquad(),
+		enginePresenceUpperHz = 0,
 		enginePresenceCounter = 0,
+		enginePresenceUpperCounter = 0,
 		turboLp = {0, 0},
 		turboLpCoef = coefficient(sampleRate, 2200),
 		dcInput = {0, 0},
@@ -519,6 +526,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 	local openAir = p.openAir == true
 	local banks = p.banks or 1
 	local cycle = p.cycle or 720
+	local lfaEngineBay = p.engineBayProfile == "lfaV10"
 
 	if not self.phaseInitialized then
 		self.phase = fromState.crankAngle or state.crankAngle or 0
@@ -761,19 +769,33 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		self.blockLp += self.blockLpCoef * (pressureRumble - self.blockLp)
 		self.bodyLp[1] += self.bodyLpCoef[1] * (bodySource - self.bodyLp[1])
 		self.bodyLp[2] += self.bodyLpCoef[2] * (self.bodyLp[1] - self.bodyLp[2])
-		local bodyOut = self.bodyLp[2] * (0.55 * body)
+		local bodyOut = self.bodyLp[2] * body * (lfaEngineBay and 0.30 or 0.55)
 
 		-- Engine-bay microphone: retain a restrained midrange slice of the actual
 		-- cylinder/header pulses before the exhaust tubes colour them. This gives
 		-- the intake/engine source a real V10 firing texture instead of only low rumble.
 		self.enginePresenceCounter += 1
-		local enginePresenceTargetHz = clamp(380 + rpm * 0.075, 420, 1150)
+		local enginePresenceTargetHz = lfaEngineBay
+			and clamp(300 + rpm * 0.12, 380, 1380)
+			or clamp(380 + rpm * 0.075, 420, 1150)
 		if self.enginePresenceCounter % 64 == 1
 			or math.abs(enginePresenceTargetHz - self.enginePresenceHz) > 85 then
 			self.enginePresenceHz += (enginePresenceTargetHz - self.enginePresenceHz) * 0.35
-			setBandpass(self.enginePresenceFilter, sampleRate, self.enginePresenceHz, 0.9)
+			setBandpass(self.enginePresenceFilter, sampleRate, self.enginePresenceHz,
+				lfaEngineBay and 1.05 or 0.9)
 		end
 		local enginePresence = processBiquad(self.enginePresenceFilter, bodySource)
+		if lfaEngineBay then
+			local upperTargetHz = clamp(enginePresenceTargetHz * 2.05, 820, 2800)
+			self.enginePresenceUpperCounter += 1
+			if self.enginePresenceUpperCounter % 64 == 1
+				or math.abs(upperTargetHz - self.enginePresenceUpperHz) > 120 then
+				self.enginePresenceUpperHz += (upperTargetHz - self.enginePresenceUpperHz) * 0.35
+				setBandpass(self.enginePresenceUpperFilter, sampleRate,
+					self.enginePresenceUpperHz, 1.15)
+			end
+			enginePresence += processBiquad(self.enginePresenceUpperFilter, bodySource) * 0.34
+		end
 
 		-- A broad intake formant sweeps from bass/midrange to a clearer wail as rpm rises.
 		-- High-redline engines naturally reach a higher formant; low-revving engines do not.
@@ -782,22 +804,53 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local highRevFactor = clamp((redline - 2500) / 6500, 0, 1)
 		local topFormantHz = clamp(350 + (redline - 4000) * 0.05, 380, 850)
 		local rpmPosition = clamp(rpm / redline, 0, 1)
-		local targetFormantHz = 210
-			+ (topFormantHz - 210) * math.pow(rpmPosition, 1.2)
+		local targetFormantHz
+		if lfaEngineBay then
+			-- The LFA's engine-side voice is dominated by a rising intake roar, not
+			-- a bass-only block tone. Sweep the first runner mode through the rev range.
+			targetFormantHz = 360 + 1040 * math.pow(rpmPosition, 1.15)
+		else
+			targetFormantHz = 210
+				+ (topFormantHz - 210) * math.pow(rpmPosition, 1.2)
+		end
 		if self.intakeCounter % 64 == 1
 			or math.abs(targetFormantHz - self.intakeFormantHz) > 45 then
 			self.intakeFormantHz += (targetFormantHz - self.intakeFormantHz) * 0.35
-			setBandpass(self.intakeFormant, sampleRate, self.intakeFormantHz, 1.35)
+			setBandpass(self.intakeFormant, sampleRate, self.intakeFormantHz,
+				lfaEngineBay and 1.05 or 1.35)
+			if lfaEngineBay then
+				local upperFormantHz = clamp(targetFormantHz * 2.05, 850, 2850)
+				self.intakeFormant2Hz += (upperFormantHz - self.intakeFormant2Hz) * 0.35
+				setBandpass(self.intakeFormant2, sampleRate, self.intakeFormant2Hz, 1.25)
+			end
 		end
 
-		local intakeNoise = noise * intakeTone
-			* (0.12 + 0.14 * math.sqrt(load))
+		local intakeNoise
+		if lfaEngineBay then
+			-- Blend broadband air with pink airflow so the intake has body without
+			-- turning into static; the valve-phase envelope still drives every pulse.
+			local airNoise = noise * (0.68 - 0.18 * rpmPosition)
+				+ pinkNoise * (0.32 + 0.18 * rpmPosition)
+			intakeNoise = airNoise * intakeTone
+				* (0.16 + 0.22 * math.sqrt(intakeLoad))
+		else
+			intakeNoise = noise * intakeTone
+				* (0.12 + 0.14 * math.sqrt(load))
+		end
 		self.intakeLp += self.intakeLpCoef * (intakeNoise - self.intakeLp)
 		local intakeTube = delayProcess(self.intakeLine, self.intakeLp) + self.intakeLp
 		local intakeResonance = processBiquad(self.intakeFormant, intakeTube)
 		local defaultIntakeResonance = 0.24 + 0.28 * highRevFactor
 		local intakeResonanceGain = clamp(p.intakeResonance or defaultIntakeResonance, 0, 1.5)
-		local intake = intakeTube * 0.055 + intakeResonance * intakeResonanceGain * 0.11
+		local intake
+		if lfaEngineBay then
+			local upperIntakeResonance = processBiquad(self.intakeFormant2, intakeTube)
+			intake = intakeTube * 0.035
+				+ intakeResonance * intakeResonanceGain * 0.20
+				+ upperIntakeResonance * intakeResonanceGain * 0.105
+		else
+			intake = intakeTube * 0.055 + intakeResonance * intakeResonanceGain * 0.11
+		end
 
 
 		-- Procedural afterfire transient with crack, hiss and low thump components.
@@ -1240,9 +1293,9 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local exhaustRight = (exhaustR * exhaustWeight + exhaustL * (1 - exhaustWeight))
 			* exhaustBalanceGain
 		local tickSound = self.tick * noise * 0.012 * (1 - rpmFraction) * (1 - rpmFraction)
-		local engineAux = self.blockLp * 1.15
-			+ intake * 1.55
-			+ enginePresence * 0.30
+		local engineAux = self.blockLp * (lfaEngineBay and 0.62 or 1.15)
+			+ intake * (lfaEngineBay and 2.0 or 1.55)
+			+ enginePresence * (lfaEngineBay and 0.82 or 0.30)
 			+ tickSound
 			+ (headerLeft + headerRight) * 0.012
 			+ ersTone + boostWhine + superGulp + bov
