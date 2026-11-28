@@ -31,8 +31,11 @@ return {
 	peakTorque = 480,
 	inertia = 0.1,
 	sound = {
-		pops = 0.25,
-		popThump = 0.7,
+		-- Keep lift-off decay clean; this engine should sing, not crackle.
+		pops = 0,
+		popThump = 0,
+		popBang = 0,
+		popWhump = 0,
 		camOverlap = 0.3,
 		chamberGain = 1,
 		intakeResonance = 0.95,
