@@ -2,8 +2,8 @@
 -- Studio test-bench UI for VehicleAudioTest.client.lua.
 -- Put this LocalScript beside VehicleAudioTest.client.lua in StarterPlayerScripts.
 --
--- Visual overhaul. The bridge, the commands (SelectEngine, SetWindEnabled,
--- SetWindLevel, SetBackfireEnabled) and the snapshot fields are unchanged.
+-- VehicleAudioTest.client.lua owns the sound state; this UI sends commands
+-- and renders the latest snapshot, including engine/exhaust and cabin/outside controls.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -33,7 +33,7 @@ end
 -- so it never overflows small screens / phones)
 ----------------------------------------------------------------------
 local DESIGN_W = 620
-local PANEL_H = 336
+local PANEL_H = 380
 local POPUP_H = 224
 local POPUP_GAP = 8
 local EDGE_MARGIN = 16
@@ -690,9 +690,43 @@ local gearWhineUpButton = makeButton(gearWhineCard, "+", {
 })
 
 ----------------------------------------------------------------------
+-- Independent engine/exhaust buses and listening perspective
+----------------------------------------------------------------------
+local soundMixRow = makeRow(36, 7)
+local engineSoundButton = makeButton(soundMixRow, "ENGINE  ON", {
+	Size = UDim2.fromOffset(116, 36),
+	TextSize = 10,
+})
+local exhaustSoundButton = makeButton(soundMixRow, "EXHAUST  ON", {
+	Position = UDim2.fromOffset(124, 0),
+	Size = UDim2.fromOffset(116, 36),
+	TextSize = 10,
+})
+
+local perspectiveCard = newFrame(soundMixRow, {
+	Position = UDim2.fromOffset(248, 0),
+	Size = UDim2.new(1, -248, 1, 0),
+}, 12)
+stroke(perspectiveCard, COLORS.line, 1, 0.3)
+newLabel(perspectiveCard, "LISTEN", 9, Enum.Font.GothamBold, COLORS.muted, {
+	Position = UDim2.fromOffset(10, 0),
+	Size = UDim2.fromOffset(46, 36),
+})
+local cabinButton = makeButton(perspectiveCard, "IN CABIN", {
+	Position = UDim2.fromOffset(60, 3),
+	Size = UDim2.fromOffset(116, 30),
+	TextSize = 10,
+})
+local outsideButton = makeButton(perspectiveCard, "OUTSIDE", {
+	Position = UDim2.new(1, -142, 0, 3),
+	Size = UDim2.fromOffset(130, 30),
+	TextSize = 10,
+})
+
+----------------------------------------------------------------------
 -- Key hints
 ----------------------------------------------------------------------
-local footerRow = makeRow(16, 7)
+local footerRow = makeRow(16, 8)
 local footerLayout = Instance.new("UIListLayout")
 footerLayout.FillDirection = Enum.FillDirection.Horizontal
 footerLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -998,6 +1032,21 @@ track(backfireButton.MouseButton1Click:Connect(function()
 	commandEvent:Fire("SetBackfireEnabled", not (latestSnapshot and latestSnapshot.backfireEnabled))
 end))
 
+track(engineSoundButton.MouseButton1Click:Connect(function()
+	local enabled = not latestSnapshot or latestSnapshot.engineSoundEnabled ~= false
+	commandEvent:Fire("SetEngineSoundEnabled", not enabled)
+end))
+track(exhaustSoundButton.MouseButton1Click:Connect(function()
+	local enabled = not latestSnapshot or latestSnapshot.exhaustSoundEnabled ~= false
+	commandEvent:Fire("SetExhaustSoundEnabled", not enabled)
+end))
+track(cabinButton.MouseButton1Click:Connect(function()
+	commandEvent:Fire("SetSoundPerspective", "cabin")
+end))
+track(outsideButton.MouseButton1Click:Connect(function()
+	commandEvent:Fire("SetSoundPerspective", "outside")
+end))
+
 local function setGearWhineMultiplier(value)
 	local multiplier = math.clamp(tonumber(value) or 1, 0, 3)
 	multiplier = math.floor(multiplier * 100 + 0.5) / 100
@@ -1115,6 +1164,29 @@ local function applySnapshot(snapshot)
 			backfireOn and COLORS.orange or COLORS.muted,
 			backfireOn and COLORS.orange or COLORS.line
 		)
+	end
+
+	-- Independent engine and exhaust mix toggles.
+	local engineOn = snapshot.engineSoundEnabled ~= false
+	if shown.engineSoundOn ~= engineOn then
+		shown.engineSoundOn = engineOn
+		engineSoundButton.Text = "ENGINE  " .. (engineOn and "ON" or "OFF")
+		styleButton(engineSoundButton, engineOn and COLORS.accentBg or COLORS.surface, engineOn and COLORS.accent or COLORS.muted, engineOn and COLORS.accentDim or COLORS.line)
+	end
+	local exhaustOn = snapshot.exhaustSoundEnabled ~= false
+	if shown.exhaustSoundOn ~= exhaustOn then
+		shown.exhaustSoundOn = exhaustOn
+		exhaustSoundButton.Text = "EXHAUST  " .. (exhaustOn and "ON" or "OFF")
+		styleButton(exhaustSoundButton, exhaustOn and COLORS.accentBg or COLORS.surface, exhaustOn and COLORS.accent or COLORS.muted, exhaustOn and COLORS.accentDim or COLORS.line)
+	end
+
+	-- The selected listening perspective is shown as a two-way switch.
+	local perspective = snapshot.soundPerspective == "cabin" and "cabin" or "outside"
+	if shown.soundPerspective ~= perspective then
+		shown.soundPerspective = perspective
+		local cabinSelected = perspective == "cabin"
+		styleButton(cabinButton, cabinSelected and COLORS.accentBg or COLORS.surface, cabinSelected and COLORS.accent or COLORS.muted, cabinSelected and COLORS.accentDim or COLORS.line)
+		styleButton(outsideButton, not cabinSelected and COLORS.accentBg or COLORS.surface, not cabinSelected and COLORS.accent or COLORS.muted, not cabinSelected and COLORS.accentDim or COLORS.line)
 	end
 
 	-- Gearbox whine gain: preset values stay unique; this is a shared multiplier.

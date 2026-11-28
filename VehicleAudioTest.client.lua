@@ -60,6 +60,9 @@ end
 local windEnabled = true
 local windLevel = 0.30 -- 0..1 multiplier of the selected preset's wind amount
 local backfireEnabled = false
+local engineSoundEnabled = true
+local exhaustSoundEnabled = true
+local soundPerspective = "outside" -- "outside" or "cabin"
 
 local currentIndex = supraIndex
 local preset = nil
@@ -103,13 +106,25 @@ local getSnapshot = Instance.new("BindableFunction")
 getSnapshot.Name = "GetSnapshot"
 getSnapshot.Parent = bridge
 
-local function applySoundOptions()
-	if not params then
+local function applySoundOptionsTo(target, windBase, popsBase, gearWhineBase)
+	if not target then
 		return
 	end
-	params.wind = windEnabled and (baseWind * windLevel) or 0
-	params.pops = backfireEnabled and basePops or 0
-	params.gearWhine = baseGearWhine * gearWhineMultiplier
+	local inCabin = soundPerspective == "cabin"
+	target.wind = windEnabled and (windBase * windLevel * (inCabin and 0.35 or 1)) or 0
+	target.pops = backfireEnabled and popsBase or 0
+	target.gearWhine = gearWhineBase * gearWhineMultiplier
+	target.engineSoundEnabled = engineSoundEnabled
+	target.exhaustSoundEnabled = exhaustSoundEnabled
+	-- The cabin profile adds windshield/body filtering, less wind, and a closer engine balance.
+	target.cabin = inCabin and 1 or 0
+	target.cabinMix = inCabin and 0.78 or 0
+	target.mic = inCabin and 0.42 or 0.22
+	target.room = inCabin and 0.06 or 0.10
+end
+
+local function applySoundOptions()
+	applySoundOptionsTo(params, baseWind, basePops, baseGearWhine)
 end
 
 local function makeParams(selectedPreset)
@@ -151,6 +166,9 @@ local function publishSnapshot(state)
 		windEnabled = windEnabled,
 		windLevel = windLevel,
 		backfireEnabled = backfireEnabled,
+		engineSoundEnabled = engineSoundEnabled,
+		exhaustSoundEnabled = exhaustSoundEnabled,
+		soundPerspective = soundPerspective,
 		gearWhineMultiplier = gearWhineMultiplier,
 		gearWhinePresetLevel = baseGearWhine,
 		gearWhineAvailable = baseGearWhine > 0,
@@ -189,9 +207,7 @@ local function selectEngine(index)
 	local selectedPreset = presets[index]
 	local newParams, newBaseWind, newBasePops = makeParams(selectedPreset)
 	local newBaseGearWhine = math.max(0, tonumber(newParams.gearWhine) or 0)
-	newParams.wind = windEnabled and (newBaseWind * windLevel) or 0
-	newParams.pops = backfireEnabled and newBasePops or 0
-	newParams.gearWhine = newBaseGearWhine * gearWhineMultiplier
+	applySoundOptionsTo(newParams, newBaseWind, newBasePops, newBaseGearWhine)
 
 	local newEngine = EngineSimulation.new(newParams)
 	local newSynth = SoundSynthesis.new(newParams, 48000)
@@ -276,6 +292,17 @@ commandEvent.Event:Connect(function(action, value)
 	elseif action == "SetBackfireEnabled" then
 		backfireEnabled = value == true
 		refreshSoundSettings()
+	elseif action == "SetEngineSoundEnabled" then
+		engineSoundEnabled = value == true
+		refreshSoundSettings()
+	elseif action == "SetExhaustSoundEnabled" then
+		exhaustSoundEnabled = value == true
+		refreshSoundSettings()
+	elseif action == "SetSoundPerspective" then
+		if value == "cabin" or value == "outside" then
+			soundPerspective = value
+			refreshSoundSettings()
+		end
 	elseif action == "SetGearWhineMultiplier" then
 		gearWhineMultiplier = math.clamp(tonumber(value) or gearWhineMultiplier, 0, 3)
 		gearWhineMultiplier = math.floor(gearWhineMultiplier * 100 + 0.5) / 100
