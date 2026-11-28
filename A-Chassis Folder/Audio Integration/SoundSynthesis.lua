@@ -623,6 +623,15 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			chain.chamber.delay = chain.chamberBaseDelay * exhaustDelayScale
 			chain.tail.delay = chain.tailBaseDelay * exhaustDelayScale
 		end
+		-- The exhaust was sounding a little too dark, so open its existing output
+		-- low-pass gradually at high RPM instead of adding another layer or gain.
+		-- The cutoff rises by only 25% at redline; update every 64 samples for cost.
+		if sample % 64 == 0 then
+			local exhaustAirCutoff = 3150 + 800 * highRpmPitchBlend
+			for _, chain in ipairs(self.chains) do
+				chain.airCoef = coefficient(sampleRate, exhaustAirCutoff)
+			end
+		end
 		local boostWhine = 0
 		local superGulp = 0
 		local noise = self.rng:NextNumber(-1, 1)
