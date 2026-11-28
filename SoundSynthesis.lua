@@ -258,6 +258,7 @@ function SoundSynthesis.new(params, sampleRate)
 		superWhinePhase = 0,
 		superWhinePhase2 = 0,
 		superWhineDriven = 0,
+		superWhineLoad = 0,
 		prevPsi = table.create(math.max(1, #firing), 0),
 		p0 = table.create(math.max(1, #firing), 0),
 		pe = table.create(math.max(1, #firing), 0),
@@ -411,12 +412,18 @@ function SoundSynthesis:_CheckEvents(state)
 	local separateBoostDump = boostDrop > boostDumpThreshold and self.bovEnvelope < 0.08
 	local releaseEvent = throttleLift or ((separateBoostDump or shiftStarted) and self.bovEnvelope < 0.08)
 	if p.induction == "turbo" and p.bov ~= "none" and releaseEvent then
+		local spool = clamp(math.max(state.turbo or 0, self.soundTurbo or 0), 0, 1.2)
 		local boostAmount = clamp(self.previousBoost / math.max(0.35, p.boost or 1), 0, 1)
+		-- In neutral, turbo speed can remain high while manifold boost is low.
+		-- Let spool contribute to the event strength so a free-rev lift is audible.
+		if p.bov == "flutter" then
+			local spoolReleaseFloor = spool * ((state.gear or 0) <= 0 and 0.72 or 0.22)
+			boostAmount = math.max(boostAmount, spoolReleaseFloor)
+		end
 		-- Shifts vent a little less aggressively than a full pedal lift.
 		if shiftStarted and not throttleLift then
 			boostAmount *= 0.72
 		end
-		local spool = clamp(state.turbo or self.soundTurbo or 0, 0, 1.2)
 		if boostAmount > 0.04 then
 			self.bovEnvelope = math.max(self.bovEnvelope, boostAmount)
 			self.bovStart = math.max(0.05, boostAmount)
@@ -754,9 +761,8 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		-- The airflow bed runs on every turbo preset; p.whine enables the pitched whistle.
 		boostWhine = 0
 		if superWhine then
-			-- Reference-style supercharger whine: accumulate phase from the
-			-- instantaneous blower speed instead of recomputing phase from time.
-			-- This prevents RPM changes from making the tone jump or sound alien.
+			-- A belt-driven blower follows crank speed, not gear or clutch state.
+			-- Keep its phase continuous so pitch glides with RPM even on overrun.
 			local targetHz = rpm / 60 * 2.8 * 4 * (p.whinePitch or 1)
 			local phaseStep = targetHz / sampleRate
 			self.superWhinePhase += phaseStep
@@ -768,26 +774,35 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 				self.superWhinePhase2 -= math.floor(self.superWhinePhase2)
 			end
 
+			-- Give the whine a short attack but a longer decay, so it remains
+			-- audible as the driver lifts and RPM winds down instead of cutting out.
+			local whineLoadTarget = math.max(load, 0.18 * rpmFraction)
+			local whineLoadTau = whineLoadTarget > self.superWhineLoad and 0.035 or 0.28
+			self.superWhineLoad += (whineLoadTarget - self.superWhineLoad)
+				* (1 - math.exp(-1 / (whineLoadTau * sampleRate)))
+			local mechanicalLoad = clamp(self.superWhineLoad, 0, 1)
+
 			local phase = self.superWhinePhase * TAU
 			local phase2 = self.superWhinePhase2 * TAU
+			-- Twin-rotor harmonics plus a restrained fifth harmonic add rotor
+			-- bite without turning the sound into a separate electronic tone.
 			local superWave = math.sin(phase)
-				+ load * (
+				+ mechanicalLoad * (
 					0.60 * math.sin(phase2 * 2)
 					+ 0.35 * math.sin(phase * 3)
 					+ 0.25 * math.sin(phase2 * 4)
+					+ 0.08 * math.sin(phase * 5 + 0.18)
 				)
 
-			-- Match the reference's driven-state fade so the blower is tied to
-			-- the drivetrain, and build the classic whine as load and RPM rise.
-			local clutchEngaged = (state.clutch or 1) > 0.5
-			local drivenTarget = gear > 0 and clutchEngaged and 1 or 0
-			self.superWhineDriven += (drivenTarget - self.superWhineDriven)
+			-- Supercharger speed comes from the crankshaft, so neutral and
+			-- throttle lift should not gate it out like a transmission accessory.
+			local engineRunningTarget = state.running == false and 0 or 1
+			self.superWhineDriven += (engineRunningTarget - self.superWhineDriven)
 				* (1 - math.exp(-1 / (0.15 * sampleRate)))
-			local loadGate = clamp((load - 0.08) / 0.25, 0, 1)
-			local rpmMix = math.pow(math.min(1, rpmFraction * 1.1), 2.2)
+			local rpmMix = math.pow(math.min(1, rpmFraction * 1.1), 1.8)
+			local loadMix = 0.30 + 0.70 * math.pow(mechanicalLoad, 0.70)
 			local superGain = (p.whine or 0) * self.superWhineDriven
-				* loadGate * math.pow(math.max(0, load), 1.2)
-				* rpmMix * 0.16
+				* loadMix * rpmMix * 0.16
 			boostWhine = superWave * superGain
 		end
 
@@ -906,8 +921,9 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 				local flutterEnvelope = clamp(
 					self.bovEnvelope / math.max(0.05, self.bovStart), 0, 1
 				)
+				local neutralFlutterGain = gear <= 0 and 1.45 or 1.0
 				bov = (filteredVent + ventHiss + ventTail)
-					* math.min(1, self.bovStart / 0.6) * 1.8
+					* math.min(1, self.bovStart / 0.6) * 1.8 * neutralFlutterGain
 					* self.surgeFade * flutterEnvelope * (p.flLevel or 0.5)
 				local flutterDuration = math.max(0.12, p.flDur or 0.34)
 				self.bovEnvelope *= math.exp(-1 / (flutterDuration * sampleRate))
