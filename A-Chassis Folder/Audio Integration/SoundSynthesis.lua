@@ -1282,6 +1282,12 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		self.engineBusMix += (engineBusTarget - self.engineBusMix) * busFadeAlpha
 		self.exhaustBusMix += (exhaustBusTarget - self.exhaustBusMix) * busFadeAlpha
 		self.transmissionBusMix += (transmissionBusTarget - self.transmissionBusMix) * busFadeAlpha
+		-- Reuse a little of the very same post-header exhaust pulse in the engine bus.
+		-- Define it before the engine mix uses it (Luau locals are not hoisted).
+		-- This shared component keeps engine and exhaust accents rhythmically glued,
+		-- while the main exhaust signal and its processing stay completely unchanged.
+		local engineExhaustLink = (exhaustLeft + exhaustRight)
+			* (0.5 * engineExhaustSync) * self.exhaustBusMix
 		-- Port of the creator's original four-part mix:
 		-- exhaust voice * os + engine/intake voice * ps + body resonance + gearbox voice * gear mix.
 		-- No extra engine-only boost or synthetic combustion layer is added.
@@ -1295,11 +1301,6 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local exhaustPop = pop * exhaustBalanceGain
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
 		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
-		-- Reuse a little of the very same post-header exhaust pulse in the engine bus.
-		-- This shared component keeps engine and exhaust accents rhythmically glued,
-		-- while the main exhaust signal and its processing stay completely unchanged.
-		local engineExhaustLink = (exhaustLeft + exhaustRight)
-			* (0.5 * engineExhaustSync) * self.exhaustBusMix
 		-- Independent output trims keep the engine bay present without having
 		-- to overdrive the exhaust channel that already has the desired character.
 		local engineBusOutputGain = clamp(p.engineBusOutputGain or 1, 0, 2)
