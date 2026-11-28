@@ -58,10 +58,9 @@ assert(driveSeat and driveSeat:IsA("BasePart"), "[LFA Audio] Car.DriveSeat was n
 
 local enginePart = findBasePart(body, "Engine")
 local exhaustPart = findBasePart(body, "Exhaust")
-local transmissionPart = findBasePart(body, "Transmission")
+local transmissionPart = findBasePart(body, "Transmission") -- optional; used only to mute legacy gearbox sounds
 assert(enginePart, "[LFA Audio] Body.Engine BasePart was not found")
 assert(exhaustPart, "[LFA Audio] Body.Exhaust BasePart was not found")
-assert(transmissionPart, "[LFA Audio] Body.Transmission BasePart was not found")
 
 -- Use the vehicle's A-Chassis tune only to normalize boost telemetry. The LFA
 -- sound preset remains naturally aspirated and does not add turbo/supercharger audio.
@@ -83,23 +82,23 @@ local superMaxBoost = vehicleTune
 local totalMaxBoost = turboMaxBoost + superMaxBoost
 
 local params = EngineConfig.BuildWorkletParams(preset, {
-	gearWhine = 0.48,
-	gearWhineOrder = 11,
-	gearWhineOrderIn = 23,
-	gearWhineIn = 0.30,
+	-- Gearbox whine is deliberately disabled for this LFA sound revision.
+	gearWhine = 0,
 }, {
 	mic = 0.22,
 	body = 2.5,
 	room = 0.08,
 	cabin = 0,
 	wind = 0,
-	master = 0.74,
+	master = 0.95,
 	clip = 0.15,
 	tractionControl = true,
 })
 params.engineSoundEnabled = true
 params.exhaustSoundEnabled = true
-params.transmissionSoundEnabled = true
+params.transmissionSoundEnabled = false
+params.engineBusOutputGain = 1.45
+params.exhaustBusOutputGain = 0.92
 
 local camera = workspace.CurrentCamera
 while not camera do
@@ -149,7 +148,6 @@ local function startOutputs()
 	local busDefinitions = {
 		{ name = "engine", parent = enginePart },
 		{ name = "exhaust", parent = exhaustPart },
-		{ name = "transmission", parent = transmissionPart },
 	}
 
 	for _, definition in ipairs(busDefinitions) do
@@ -173,9 +171,13 @@ if not setupOk then
 	return
 end
 
--- Silence legacy Sound objects only after all three procedural emitters are ready.
--- Their original local volumes are restored when the interface is removed.
-for _, part in ipairs({ enginePart, exhaustPart, transmissionPart }) do
+-- Silence legacy sounds on the engine, exhaust and optional transmission parts
+-- only after both procedural emitters are ready. Restore volumes on cleanup.
+local legacySoundParts = { enginePart, exhaustPart }
+if transmissionPart then
+	table.insert(legacySoundParts, transmissionPart)
+end
+for _, part in ipairs(legacySoundParts) do
 	for _, descendant in ipairs(part:GetDescendants()) do
 		if descendant:IsA("Sound") then
 			savedSoundVolumes[descendant] = descendant.Volume
@@ -183,9 +185,6 @@ for _, part in ipairs({ enginePart, exhaustPart, transmissionPart }) do
 		end
 	end
 end
-
-local previousRawGear = getNumberValue(values, "Gear", 0)
-local shiftTimer = 0
 
 heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 	if stopped then
@@ -200,23 +199,8 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 	local throttle = math.clamp(getNumberValue(values, "Throttle", 0), 0, 1)
 	local requestedThrottle = math.clamp(getNumberValue(values, "InputThrottle", 0), 0, 1)
 	local torque = getNumberValue(values, "Torque", 0)
-	local rawGear = getNumberValue(values, "Gear", 0)
-
-	if rawGear ~= previousRawGear then
-		previousRawGear = rawGear
-		shiftTimer = 0.16
-	else
-		shiftTimer = math.max(0, shiftTimer - math.max(0, dt))
-	end
-
-	local gear
-	if rawGear == -1 then
-		gear = 1 -- Reverse uses the first mesh order for its gearbox whine.
-	elseif rawGear > 0 then
-		gear = math.clamp(math.floor(rawGear), 1, #preset.gears)
-	else
-		gear = 0 -- Neutral and Park.
-	end
+	-- The physical A-Chassis gearbox remains active; procedural gearbox audio
+	-- is intentionally omitted from the LFA mix revision.
 
 	local velocityObject = values:FindFirstChild("Velocity")
 	local velocity = velocityObject and (velocityObject :: any).Value
@@ -245,9 +229,9 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 		shaftTorque = torque,
 		requestedThrottle = requestedThrottle,
 		throttle = throttle,
-		gear = gear,
-		clutch = getNumberValue(values, "Clutch", 0),
-		shifting = shiftTimer > 0,
+		gear = 0,
+		clutch = 0,
+		shifting = false,
 		running = running,
 		starter = starting,
 	}
@@ -270,4 +254,4 @@ interfaceAncestryConnection = interface.AncestryChanged:Connect(function(_, pare
 end)
 scriptDestroyingConnection = script.Destroying:Connect(cleanup)
 
-print("[LFA Audio] Procedural V10 engine, exhaust and transmission emitters are ready.")
+print("[LFA Audio] Procedural LFA V10 engine and exhaust emitters are ready (gearbox audio disabled).")
