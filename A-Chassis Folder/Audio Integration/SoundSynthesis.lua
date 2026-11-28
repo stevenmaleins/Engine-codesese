@@ -215,10 +215,15 @@ local function newExhaustChain(params, sampleRate, lengthScale)
 		radLp = 0,
 		radCoef = coefficient(sampleRate, 58),
 		previous = 0,
+		fifthOrderFilter = newBiquad(),
+		tenthOrderFilter = newBiquad(),
+		fifthOrderHz = 0,
+		tenthOrderHz = 0,
+		harmonicCounter = 0,
 	}
 end
 
-local function processExhaust(chain, input, load)
+local function processExhaust(chain, input, load, fifthOrderHz, tenthOrderHz, detailBlend)
 	local collector = delayProcess(chain.collector, input)
 	chain.mufLp += chain.mufLpCoef * (collector - chain.mufLp)
 	local chamber = delayProcess(chain.chamber, chain.mufLp)
@@ -231,9 +236,29 @@ local function processExhaust(chain, input, load)
 	local scaled = differentiated * (0.9 + 0.35 * (1 - chain.muffler))
 	local clipped = scaled > 0 and (2.2 * tanh(scaled / 2.2))
 		or (2.2 * tanh(0.7 * scaled / 2.2) / 0.7)
+	-- Follow the exhaust's own fifth and tenth firing orders. These filters
+	-- listen to the real exhaust pulse waveform before its final low-pass stage;
+	-- they are not oscillators and do not borrow the engine-bay scream signal.
+	chain.harmonicCounter += 1
+	if chain.harmonicCounter % 64 == 1
+		or math.abs(fifthOrderHz - chain.fifthOrderHz) > 90
+		or math.abs(tenthOrderHz - chain.tenthOrderHz) > 150 then
+		chain.fifthOrderHz += (fifthOrderHz - chain.fifthOrderHz) * 0.30
+		chain.tenthOrderHz += (tenthOrderHz - chain.tenthOrderHz) * 0.30
+		setBandpass(chain.fifthOrderFilter, 48000, chain.fifthOrderHz, 2.2)
+		setBandpass(chain.tenthOrderFilter, 48000, chain.tenthOrderHz, 1.7)
+	end
+	local fifthOrder = processBiquad(chain.fifthOrderFilter, clipped)
+	local tenthOrder = processBiquad(chain.tenthOrderFilter, clipped)
 	chain.air += chain.airCoef * (clipped - chain.air)
 	chain.radLp += chain.radCoef * (chain.air - chain.radLp)
-	return (chain.air - chain.radLp) * (0.55 - 0.22 * chain.muffler) * (1 - 0.55 * chain.muffler)
+	local exhaustBody = (chain.air - chain.radLp)
+		* (0.55 - 0.22 * chain.muffler) * (1 - 0.55 * chain.muffler)
+	-- Rebalance the existing body against the upper-order pulse detail. The
+	-- detail is deliberately restrained so this changes timbre, not overall gain.
+	local bodyGain = 1 - 0.08 * detailBlend
+	local harmonicDetail = (fifthOrder * 0.16 + tenthOrder * 0.09) * detailBlend
+	return exhaustBody * bodyGain + harmonicDetail
 end
 
 function SoundSynthesis.new(params, sampleRate)
@@ -615,11 +640,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		highRpmPitchBlend = highRpmPitchBlend * highRpmPitchBlend
 			* (3 - 2 * highRpmPitchBlend)
 		local highRpmPitchMultiplier = 1 + 0.25 * highRpmPitchBlend
-		-- Begin bringing the same header-derived singing harmonic into the exhaust
-		-- near the 4,500 RPM crossover, then blend it fully by redline.
-		local exhaustScreamBlend = clamp((rpmFraction - 0.48) / 0.52, 0, 1)
-		exhaustScreamBlend = exhaustScreamBlend * exhaustScreamBlend
-			* (3 - 2 * exhaustScreamBlend)
+
 		-- Retune the existing exhaust tubes without adding another sound layer.
 		-- 0.8x delay at redline corresponds to a 1.25x resonance frequency.
 		local exhaustDelayScale = 1 / highRpmPitchMultiplier
@@ -797,10 +818,19 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			end
 		end
 
-		-- Run both exhaust paths for every engine. Even a single-bank engine needs
-		-- slightly different left/right tube lengths to avoid a hard, mono, comb-like tone.
-		local exhaustL = processExhaust(self.chains[1], headerLeft, load)
-		local exhaustR = processExhaust(self.chains[2], headerRight, load)
+		-- The 10-cylinder four-stroke firing rate is cylinders * RPM / 120.
+		-- Emphasize its 5th and 10th orders inside the exhaust pulse path.
+		local firingRateHz = (#p.firing / 120) * rpm
+		local exhaustFifthOrderHz = clamp(firingRateHz * 5 * highRpmPitchMultiplier, 350, sampleRate * 0.42)
+		local exhaustTenthOrderHz = clamp(firingRateHz * 10 * highRpmPitchMultiplier, 700, sampleRate * 0.42)
+		local exhaustDetailBlend = clamp((rpmFraction - 0.48) / 0.52, 0, 1)
+		exhaustDetailBlend = exhaustDetailBlend * exhaustDetailBlend
+			* (3 - 2 * exhaustDetailBlend)
+		-- Run both exhaust paths with matching order tracking, preserving stereo bank detail.
+		local exhaustL = processExhaust(self.chains[1], headerLeft, load,
+			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend)
+		local exhaustR = processExhaust(self.chains[2], headerRight, load,
+			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend)
 
 		-- Match the reference radiation point: body coloration comes from the
 		-- same header signal after turbo attenuation, not the raw unfiltered pulses.
@@ -1335,18 +1365,10 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			* self.engineBusMix
 		local engineLayerRight = engineLayerLeft
 		local transmissionLayer = gearLayer * self.transmissionBusMix
-		-- Keep the exhaust's main hollow body, but restore the singing V10 harmonic
-		-- that otherwise only reaches the engine-bay bus. This is the same filtered
-		-- real-header signal (not an oscillator), so both emitters share one pitch.
-		local exhaustScreamGain = engineScreamGain * 0.65 * exhaustScreamBlend
-		local exhaustScream = engineScreamSignal * exhaustScreamGain
-		-- Trade a little low/mid bed for this detail so the exhaust does not simply
-		-- get louder as the high harmonic emerges.
-		local exhaustBedGain = 1 - 0.08 * exhaustScreamBlend
 		-- Afterfire is part of the exhaust path and follows the exhaust-side balance.
 		local exhaustPop = pop * exhaustBalanceGain
-		local exhaustLayerLeft = (exhaustLeft * exhaustBedGain + exhaustPop + exhaustScream) * self.exhaustBusMix
-		local exhaustLayerRight = (exhaustRight * exhaustBedGain + exhaustPop + exhaustScream) * self.exhaustBusMix
+		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
+		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
 		-- Independent output trims keep the engine bay present without having
 		-- to overdrive the exhaust channel that already has the desired character.
 		local engineBusOutputGain = clamp(p.engineBusOutputGain or 1, 0, 2)
