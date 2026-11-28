@@ -259,6 +259,10 @@ function SoundSynthesis.new(params, sampleRate)
 		superWhinePhase2 = 0,
 		superWhineDriven = 0,
 		superWhineLoad = 0,
+		superBumpPhase = 0,
+		superBumpEnvelope = 0,
+		superLastThrottle = 0,
+		bovSpoolHold = 0,
 		prevPsi = table.create(math.max(1, #firing), 0),
 		p0 = table.create(math.max(1, #firing), 0),
 		pe = table.create(math.max(1, #firing), 0),
@@ -412,12 +416,12 @@ function SoundSynthesis:_CheckEvents(state)
 	local separateBoostDump = boostDrop > boostDumpThreshold and self.bovEnvelope < 0.08
 	local releaseEvent = throttleLift or ((separateBoostDump or shiftStarted) and self.bovEnvelope < 0.08)
 	if p.induction == "turbo" and p.bov ~= "none" and releaseEvent then
-		local spool = clamp(math.max(state.turbo or 0, self.soundTurbo or 0), 0, 1.2)
+		local spool = clamp(math.max(state.turbo or 0, self.soundTurbo or 0, self.bovSpoolHold or 0), 0, 1.2)
 		local boostAmount = clamp(self.previousBoost / math.max(0.35, p.boost or 1), 0, 1)
-		-- In neutral, turbo speed can remain high while manifold boost is low.
-		-- Let spool contribute to the event strength so a free-rev lift is audible.
+		-- A free-revving turbo may have little manifold boost in neutral. Use
+		-- its recently accumulated rotor speed to make the lift event audible.
 		if p.bov == "flutter" then
-			local spoolReleaseFloor = spool * ((state.gear or 0) <= 0 and 0.72 or 0.22)
+			local spoolReleaseFloor = spool * ((state.gear or 0) <= 0 and 1.0 or 0.22)
 			boostAmount = math.max(boostAmount, spoolReleaseFloor)
 		end
 		-- Shifts vent a little less aggressively than a full pedal lift.
@@ -524,6 +528,18 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		self.soundTurbo += (turboTarget - self.soundTurbo)
 			* (1 - math.exp(-1 / (turboTau * sampleRate)))
 		local turbo = self.soundTurbo
+		-- Preserve a short memory of rotor speed across throttle lift. This is
+		-- especially important in neutral, where the physics spool can collapse
+		-- before the compressor's flutter has finished sounding.
+		if physicalThrottle > 0.12 then
+			local holdTarget = math.max(turbo, turboTarget)
+			if holdTarget > self.bovSpoolHold then
+				self.bovSpoolHold += (holdTarget - self.bovSpoolHold)
+					* (1 - math.exp(-1 / (0.045 * sampleRate)))
+			end
+		else
+			self.bovSpoolHold *= math.exp(-1 / (0.42 * sampleRate))
+		end
 		local omegaIn = math.max(0, omegaInFrom + (omegaInTo - omegaInFrom) * alpha)
 		local shaftTorque = shaftFrom + (shaftTo - shaftFrom) * alpha
 		local liftTime = math.max(0, liftFrom + (liftTo - liftFrom) * alpha)
@@ -761,9 +777,12 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		-- The airflow bed runs on every turbo preset; p.whine enables the pitched whistle.
 		boostWhine = 0
 		if superWhine then
-			-- A belt-driven blower follows crank speed, not gear or clutch state.
-			-- Keep its phase continuous so pitch glides with RPM even on overrun.
+			-- Belt-driven rotor speed follows engine RPM continuously.
+			local rpmFraction = clamp(rpm / math.max(1, p.redline), 0, 1.25)
+			local pitchDip = 1 - 0.095 * math.exp(-((rpmFraction - 0.48) / 0.17) ^ 2)
+			local pitchRise = 1 + 0.045 * rpmFraction
 			local targetHz = rpm / 60 * 2.8 * 4 * (p.whinePitch or 1)
+				* pitchDip * pitchRise
 			local phaseStep = targetHz / sampleRate
 			self.superWhinePhase += phaseStep
 			if self.superWhinePhase >= 1 then
@@ -774,18 +793,15 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 				self.superWhinePhase2 -= math.floor(self.superWhinePhase2)
 			end
 
-			-- Give the whine a short attack but a longer decay, so it remains
-			-- audible as the driver lifts and RPM winds down instead of cutting out.
-			local whineLoadTarget = math.max(load, 0.18 * rpmFraction)
-			local whineLoadTau = whineLoadTarget > self.superWhineLoad and 0.035 or 0.28
+			-- Track throttle with a quick attack and a short, smooth overrun fade.
+			local whineLoadTarget = math.max(load, 0.12 * rpmFraction)
+			local whineLoadTau = whineLoadTarget > self.superWhineLoad and 0.025 or 0.085
 			self.superWhineLoad += (whineLoadTarget - self.superWhineLoad)
 				* (1 - math.exp(-1 / (whineLoadTau * sampleRate)))
 			local mechanicalLoad = clamp(self.superWhineLoad, 0, 1)
 
 			local phase = self.superWhinePhase * TAU
 			local phase2 = self.superWhinePhase2 * TAU
-			-- Twin-rotor harmonics plus a restrained fifth harmonic add rotor
-			-- bite without turning the sound into a separate electronic tone.
 			local superWave = math.sin(phase)
 				+ mechanicalLoad * (
 					0.60 * math.sin(phase2 * 2)
@@ -794,16 +810,29 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 					+ 0.08 * math.sin(phase * 5 + 0.18)
 				)
 
-			-- Supercharger speed comes from the crankshaft, so neutral and
-			-- throttle lift should not gate it out like a transmission accessory.
+			-- A short low rotor/belt "bump" on throttle pickup, followed by
+			-- a slight mid-range dip and a stronger high-RPM whine.
+			if physicalThrottle > self.superLastThrottle + 0.12 then
+				self.superBumpEnvelope = math.max(self.superBumpEnvelope, 1)
+			end
+			self.superLastThrottle = physicalThrottle
+			local bumpHz = 150 + 0.035 * rpm
+			self.superBumpPhase += bumpHz / sampleRate
+			if self.superBumpPhase >= 1 then
+				self.superBumpPhase -= math.floor(self.superBumpPhase)
+			end
+			local bump = math.sin(self.superBumpPhase * TAU) * self.superBumpEnvelope
+			self.superBumpEnvelope *= math.exp(-1 / (0.075 * sampleRate))
+
 			local engineRunningTarget = state.running == false and 0 or 1
 			self.superWhineDriven += (engineRunningTarget - self.superWhineDriven)
 				* (1 - math.exp(-1 / (0.15 * sampleRate)))
+			local rpmContour = 0.78 + 0.12 * math.cos(rpmFraction * TAU * 1.2)
 			local rpmMix = math.pow(math.min(1, rpmFraction * 1.1), 1.8)
-			local loadMix = 0.30 + 0.70 * math.pow(mechanicalLoad, 0.70)
+			local loadMix = 0.24 + 0.76 * math.pow(mechanicalLoad, 0.72)
 			local superGain = (p.whine or 0) * self.superWhineDriven
-				* loadMix * rpmMix * 0.16
-			boostWhine = superWave * superGain
+				* loadMix * rpmMix * rpmContour * 0.16
+			boostWhine = superWave * superGain + bump * superGain * 0.30
 		end
 
 		if p.induction == "turbo" then
@@ -847,7 +876,7 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 			if p.bov == "flutter" then
 				-- Direct port of the reference worklet's compressor pressure/flow oscillator.
 				-- flRate controls the pressure/flow dynamics; it is not the audible pulse pitch.
-				local flowScale = clamp(spool, 0, 1.2)
+				local flowScale = clamp(math.max(spool, self.bovSpoolHold or 0), 0, 1.2)
 				local halfFlow = 0.5 * flowScale + 0.02
 				local pressureForce = 0.6 * flowScale * flowScale
 				local spring = 0.15 * flowScale * flowScale
@@ -878,7 +907,7 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 
 				-- Follow the actual pedal command for release fade. Load is block-interpolated,
 				-- so it can still contain pre-lift values at the start of this audio block.
-				local stillReleasing = throttle > 0.2 or flowScale < 0.06
+				local stillReleasing = throttle > 0.2
 				local fadeTau = stillReleasing and 0.06 or 0.01
 				local fadeTarget = stillReleasing and 0 or 1
 				self.surgeFade += (fadeTarget - self.surgeFade)
