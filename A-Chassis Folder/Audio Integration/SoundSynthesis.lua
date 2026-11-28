@@ -1365,8 +1365,21 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local engineLevelBoost = 1.30
 		local engineRawLeft = (engineLayerLeft + windLeft + tyre) * engineBusOutputGain * highRpmLevelTrim * engineLevelBoost
 		local engineRawRight = (engineLayerRight + windRight + tyre * 0.98) * engineBusOutputGain * highRpmLevelTrim * engineLevelBoost
+		-- Feed the real engine-bay bus to the rear emitter as well. The earlier
+		-- narrow scream-only copy was too quiet to survive under the exhaust.
+		-- This smooth RPM blend carries the recognizable engine voice to the rear
+		-- while keeping the original exhaust signal and processing intact.
+		local rearEngineFeedBlend = clamp((rpmFraction - 0.30) / 0.70, 0, 1)
+		rearEngineFeedBlend = rearEngineFeedBlend * rearEngineFeedBlend
+			* (3 - 2 * rearEngineFeedBlend)
+		local rearEngineFeedGain = clamp(p.rearEngineFeedGain or 0, 0, 1.25)
+			* rearEngineFeedBlend
+		local rearEngineFeedLeft = engineRawLeft * rearEngineFeedGain
+		local rearEngineFeedRight = engineRawRight * rearEngineFeedGain
 		local exhaustRawLeft = exhaustLayerLeft * exhaustBusOutputGain * highRpmLevelTrim
+			+ rearEngineFeedLeft
 		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain * highRpmLevelTrim
+			+ rearEngineFeedRight
 
 		if renderBuses then
 			-- Synthesize all three physical buses in one pass through the expensive DSP.
