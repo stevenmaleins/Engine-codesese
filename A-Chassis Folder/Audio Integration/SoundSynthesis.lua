@@ -623,13 +623,19 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			chain.chamber.delay = chain.chamberBaseDelay * exhaustDelayScale
 			chain.tail.delay = chain.tailBaseDelay * exhaustDelayScale
 		end
-		-- The exhaust was sounding a little too dark, so open its existing output
-		-- low-pass gradually at high RPM instead of adding another layer or gain.
-		-- The cutoff rises by only 25% at redline; update every 64 samples for cost.
+		-- Let the LFA's real exhaust harmonics emerge progressively from the midrange.
+		-- Start near the harmonic crossover, then open both cascaded low-pass stages
+		-- so the tail stage does not keep the result muffled at high RPM.
+		local exhaustBrightnessBlend = clamp((rpmFraction - 0.48) / 0.52, 0, 1)
+		exhaustBrightnessBlend = exhaustBrightnessBlend * exhaustBrightnessBlend
+			* (3 - 2 * exhaustBrightnessBlend)
 		if sample % 64 == 0 then
-			local exhaustAirCutoff = 3150 + 800 * highRpmPitchBlend
+			local exhaustAirCutoff = 3150 + 2100 * exhaustBrightnessBlend
 			for _, chain in ipairs(self.chains) do
 				chain.airCoef = coefficient(sampleRate, exhaustAirCutoff)
+				local tailBaseCutoff = 3600 - 1300 * chain.muffler
+				chain.tail.lpCoef = coefficient(sampleRate,
+					tailBaseCutoff + 2100 * exhaustBrightnessBlend)
 			end
 		end
 		local boostWhine = 0
