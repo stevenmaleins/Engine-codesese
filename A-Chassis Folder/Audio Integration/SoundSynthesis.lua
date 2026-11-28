@@ -526,6 +526,8 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 	-- This is a filtered slice of the real header pulses, not a synthetic tone.
 	local engineScreamGain = clamp(p.engineScream or 0, 0, 0.16)
 	local engineScreamOrderHzPerRpm = (#p.firing / 120) * 3
+	-- A small shared exhaust-pulse blend helps both spatial buses read as one engine.
+	local engineExhaustSync = clamp(p.engineExhaustSync or 0, 0, 0.12)
 
 	if not self.phaseInitialized then
 		self.phase = fromState.crankAngle or state.crankAngle or 0
@@ -1281,13 +1283,19 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- No extra engine-only boost or synthetic combustion layer is added.
 		-- Keep each physical source independent so the A-Chassis adapter can place
 		-- engine, exhaust and transmission sound on their matching BaseParts.
-		local engineLayerLeft = (engineAux * engineBalanceGain + bodyOut) * self.engineBusMix
+		local engineLayerLeft = (engineAux * engineBalanceGain + bodyOut + engineExhaustLink)
+			* self.engineBusMix
 		local engineLayerRight = engineLayerLeft
 		local transmissionLayer = gearLayer * self.transmissionBusMix
 		-- Afterfire is part of the exhaust path and follows the exhaust-side balance.
 		local exhaustPop = pop * exhaustBalanceGain
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
 		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
+		-- Reuse a little of the very same post-header exhaust pulse in the engine bus.
+		-- This shared component keeps engine and exhaust accents rhythmically glued,
+		-- while the main exhaust signal and its processing stay completely unchanged.
+		local engineExhaustLink = (exhaustLeft + exhaustRight)
+			* (0.5 * engineExhaustSync) * self.exhaustBusMix
 		-- Independent output trims keep the engine bay present without having
 		-- to overdrive the exhaust channel that already has the desired character.
 		local engineBusOutputGain = clamp(p.engineBusOutputGain or 1, 0, 2)

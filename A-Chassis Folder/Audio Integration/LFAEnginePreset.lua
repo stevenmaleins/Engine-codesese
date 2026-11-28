@@ -36,7 +36,8 @@ return {
 		camOverlap = 0.3,
 		chamberGain = 1,
 		intakeResonance = 0.95,
-		engineScream = 0.13,
+		engineScream = 0.16,
+		engineExhaustSync = 0.08,
 		wind = 0.9,
 	},
 }
