@@ -36,7 +36,7 @@ return {
 		camOverlap = 0.3,
 		chamberGain = 1,
 		intakeResonance = 0.95,
-		engineBayProfile = "lfaV10",
+		engineScream = 0.13,
 		wind = 0.9,
 	},
 }
