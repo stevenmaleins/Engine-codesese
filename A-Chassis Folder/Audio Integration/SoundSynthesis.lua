@@ -1361,8 +1361,10 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- Slightly taper level as the boosted high-RPM harmonics come in, so pitch
 		-- does not turn into a loudness increase. This trim is zero below 60% RPM.
 		local highRpmLevelTrim = 1 - 0.10 * highRpmPitchBlend
-		local engineRawLeft = (engineLayerLeft + windLeft + tyre) * engineBusOutputGain * highRpmLevelTrim
-		local engineRawRight = (engineLayerRight + windRight + tyre * 0.98) * engineBusOutputGain * highRpmLevelTrim
+		-- Raise only the engine-bay bus by 30%; keep the standalone exhaust bus unchanged.
+		local engineLevelBoost = 1.30
+		local engineRawLeft = (engineLayerLeft + windLeft + tyre) * engineBusOutputGain * highRpmLevelTrim * engineLevelBoost
+		local engineRawRight = (engineLayerRight + windRight + tyre * 0.98) * engineBusOutputGain * highRpmLevelTrim * engineLevelBoost
 		local exhaustRawLeft = exhaustLayerLeft * exhaustBusOutputGain * highRpmLevelTrim
 		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain * highRpmLevelTrim
 
