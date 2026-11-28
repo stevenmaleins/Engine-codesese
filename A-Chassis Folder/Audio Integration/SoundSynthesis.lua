@@ -828,7 +828,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local exhaustL = processExhaust(self.chains[1], headerLeft, load,
 			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend, sampleRate)
 		local exhaustR = processExhaust(self.chains[2], headerRight, load,
-			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend)
+			exhaustFifthOrderHz, exhaustTenthOrderHz, exhaustDetailBlend, sampleRate)
 
 		-- Match the reference radiation point: body coloration comes from the
 		-- same header signal after turbo attenuation, not the raw unfiltered pulses.
