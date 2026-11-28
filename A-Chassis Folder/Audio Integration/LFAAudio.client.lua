@@ -157,6 +157,7 @@ local function startOutputs()
 			listenerParent = camera,
 			emitterName = "LFAProcedural_" .. definition.name,
 			busName = definition.name,
+			windowSize = Enum.AudioWindowSize.Large,
 		})
 		if not output then
 			error(outputError or ("Audio output failed for " .. definition.name))
