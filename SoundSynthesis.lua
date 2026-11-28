@@ -495,7 +495,7 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 	local mic = clamp(p.mic or 0.3, 0, 1)
 	local body = p.body or 2.5
 	local engineCoreGain = clamp(p.engineCoreGain or 0.052, 0, 0.16)
-		* math.sqrt(4 / math.max(1, #firing))
+		* math.sqrt(4 / math.max(1, #(p.firing or {})))
 	if p.induction == "turbo" then
 		-- The turbine absorbs part of the exhaust-port pulse before it reaches the engine bay.
 		engineCoreGain *= 0.72
