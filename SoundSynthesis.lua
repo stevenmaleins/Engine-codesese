@@ -528,6 +528,12 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		self.soundTurbo += (turboTarget - self.soundTurbo)
 			* (1 - math.exp(-1 / (turboTau * sampleRate)))
 		local turbo = self.soundTurbo
+		local omegaIn = math.max(0, omegaInFrom + (omegaInTo - omegaInFrom) * alpha)
+		local shaftTorque = shaftFrom + (shaftTo - shaftFrom) * alpha
+		local liftTime = math.max(0, liftFrom + (liftTo - liftFrom) * alpha)
+		local cutBurst = math.max(0, cutBurstFrom + (cutBurstTo - cutBurstFrom) * alpha)
+		local throttle = throttleFrom + (throttleTo - throttleFrom) * alpha
+		local physicalThrottle = reportedThrottle or throttle
 		-- Preserve a short memory of rotor speed across throttle lift. This is
 		-- especially important in neutral, where the physics spool can collapse
 		-- before the compressor's flutter has finished sounding.
@@ -540,12 +546,6 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		else
 			self.bovSpoolHold *= math.exp(-1 / (0.42 * sampleRate))
 		end
-		local omegaIn = math.max(0, omegaInFrom + (omegaInTo - omegaInFrom) * alpha)
-		local shaftTorque = shaftFrom + (shaftTo - shaftFrom) * alpha
-		local liftTime = math.max(0, liftFrom + (liftTo - liftFrom) * alpha)
-		local cutBurst = math.max(0, cutBurstFrom + (cutBurstTo - cutBurstFrom) * alpha)
-		local throttle = throttleFrom + (throttleTo - throttleFrom) * alpha
-		local physicalThrottle = reportedThrottle or throttle
 		local gear = state.gear or 0
 		local gearRatio = gear > 0 and (p.gears[gear] or 1) or 1
 		local kmh = speed * 3.6
