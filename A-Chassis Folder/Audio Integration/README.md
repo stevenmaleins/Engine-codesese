@@ -41,13 +41,13 @@ No audio UI is added. Existing `Sound` objects below the three named source part
 
 The current `AudioOutput` implementation uses `AudioStreamWriter`. Roblox documents this API as Studio-only and unavailable in Team Create. This integration is therefore for **local Roblox Studio testing**; it is not a working published-game/multiplayer audio solution with the current output backend. See the [AudioStreamWriter documentation](https://create.roblox.com/docs/reference/engine/classes/AudioStreamWriter).
 
-The adapter uses **one synthesis instance** to calculate the engine and exhaust buses in a single pass, then sends them to two spatial writers. The writers use the Large buffer setting to reduce underruns (with a little extra buffering latency). Gearbox whine is disabled entirely for this revision, and the optional `Body.Transmission` part is only used to mute any old local gearbox Sounds.
+The adapter uses **one synthesis instance** to calculate the engine and exhaust buses in a single pass, then sends them to two spatial writers. The engine bus now adds a restrained RPM-following band of the actual V10 header pulses and stronger intake resonance; independent trims raise overall level while keeping the exhaust slightly below its old peak setting. The writers use the Large buffer setting to reduce underruns (with a little extra buffering latency). Gearbox whine is disabled entirely for this revision, and the optional `Body.Transmission` part is only used to mute any old local gearbox Sounds.
 
 ## First test
 
 1. Start a local Play test in Studio and sit in the LFA's driver seat.
 2. Open **View > Output** and look for `[LFA Audio] Procedural LFA V10 engine and exhaust emitters are ready (gearbox audio disabled).`
 3. If startup fails, check the first `[LFA Audio]` warning in Output. The adapter checks for the `Body.Engine` and `Body.Exhaust` BaseParts. `Body.Transmission` is optional.
-4. Test idle, free revving, acceleration, shifts and moving away from the car to check the three spatial source positions.
+4. Test idle, free revving, acceleration and moving away from the car to check the engine and exhaust source positions. Gearbox sound is intentionally silent in this revision.
 
 This has not yet been executed in Roblox Studio. Test it locally before using or merging the integration.
