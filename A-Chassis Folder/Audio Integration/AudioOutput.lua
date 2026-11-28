@@ -125,6 +125,7 @@ function AudioOutput.Start(synth, emitterParent, options)
 		ownsListener = ownsListener,
 		ownsListenerOutput = ownsListenerOutput,
 		synth = synth,
+		busName = options.busName or "mixed",
 		sampleRate = writer.SampleRate or 48000,
 		frameRemainder = 0,
 		running = true,
@@ -216,6 +217,132 @@ function AudioOutput:WriteForDelta(state, dt)
 
 	if type(self.synth.CommitState) == "function" then
 		self.synth:CommitState(state)
+	end
+	return totalWritten
+end
+
+ 
+-- Render the expensive engine DSP once, then fan its three spatial buses out to
+-- their own AudioStreamWriters. All outputs must share the same synthesizer.
+function AudioOutput.WriteBusesForDelta(outputs, state, dt)
+	assert(type(outputs) == "table" and #outputs == 3,
+		"WriteBusesForDelta expects engine, exhaust and transmission outputs")
+	assert(type(state) == "table", "WriteBusesForDelta expects engine state")
+
+	local synth = outputs[1].synth
+	assert(type(synth) == "table" and type(synth.RenderBusesBlock) == "function",
+		"WriteBusesForDelta expects SoundSynthesis:RenderBusesBlock()")
+	for _, output in ipairs(outputs) do
+		assert(output.synth == synth, "All spatial outputs must share one SoundSynthesis instance")
+		assert(output.sampleRate == outputs[1].sampleRate, "Spatial output sample rates must match")
+		if not output.running then
+			for _, active in ipairs(outputs) do
+				active:Stop()
+			end
+			return 0
+		end
+	end
+
+	local clock = outputs[1]
+	dt = math.max(0, math.min(0.1, dt or 0))
+	clock.frameRemainder += dt * clock.sampleRate
+	local framesNeeded = math.floor(clock.frameRemainder)
+	clock.frameRemainder -= framesNeeded
+
+	local totalWritten = 0
+	local totalFramesForDelta = framesNeeded
+	local renderedFramesForDelta = 0
+	local previousState = synth.previousState or state
+
+	while framesNeeded > 0 do
+		local available = MAX_RENDER_BLOCK
+		for _, output in ipairs(outputs) do
+			local spaceOk, outputSpace = pcall(function()
+				return output.writer:Space()
+			end)
+			if not spaceOk then
+				output.lastError = tostring(outputSpace)
+				warn("[VehicleAudio] AudioStreamWriter:Space failed: " .. output.lastError)
+				for _, active in ipairs(outputs) do active:Stop() end
+				return totalWritten
+			end
+			available = math.min(available, outputSpace)
+		end
+
+		if available <= 0 then
+			for _, output in ipairs(outputs) do
+				output.framesDropped += framesNeeded
+			end
+			break
+		end
+
+		local blockFrames = math.min(framesNeeded, available)
+		local alphaStart = totalFramesForDelta > 0
+			and (renderedFramesForDelta / totalFramesForDelta) or 0
+		local alphaEnd = totalFramesForDelta > 0
+			and ((renderedFramesForDelta + blockFrames) / totalFramesForDelta) or 1
+
+		local renderOk, buses = pcall(function()
+			return synth:RenderBusesBlock(state, blockFrames, previousState, alphaStart, alphaEnd)
+		end)
+		if not renderOk then
+			for _, output in ipairs(outputs) do
+				output.lastError = tostring(buses)
+				warn("[VehicleAudio] Multi-bus synthesis failed: " .. output.lastError)
+				output:Stop()
+			end
+			break
+		end
+
+		local blockWritten = nil
+		for _, output in ipairs(outputs) do
+			local busName = output.busName
+			local left = buses[busName .. "Left"]
+			local right = buses[busName .. "Right"]
+			if not left or not right then
+				output.lastError = "SoundSynthesis did not return bus '" .. tostring(busName) .. "'"
+				for _, active in ipairs(outputs) do active:Stop() end
+				return totalWritten
+			end
+
+			local writeOk, written = pcall(function()
+				return output.writer:Write({ left, right })
+			end)
+			if not writeOk then
+				output.lastError = tostring(written)
+				warn("[VehicleAudio] AudioStreamWriter:Write failed: " .. output.lastError)
+				for _, active in ipairs(outputs) do active:Stop() end
+				return totalWritten
+			end
+			if blockWritten == nil then
+				blockWritten = written
+			elseif written ~= blockWritten then
+				output.lastError = "Spatial AudioStreamWriters accepted different frame counts; stopped to prevent source desynchronization."
+				for _, active in ipairs(outputs) do active:Stop() end
+				return totalWritten
+			end
+		end
+
+		if blockWritten ~= blockFrames then
+			for _, output in ipairs(outputs) do
+				output.framesDropped += blockFrames - (blockWritten or 0)
+				output.lastError = "AudioStreamWriter accepted fewer frames than its reported Space() capacity."
+			end
+			for _, output in ipairs(outputs) do output:Stop() end
+			break
+		end
+
+		for _, output in ipairs(outputs) do
+			output.blocksWritten += 1
+			output.framesWritten += blockWritten
+		end
+		totalWritten += blockWritten
+		renderedFramesForDelta += blockWritten
+		framesNeeded -= blockWritten
+	end
+
+	if type(synth.CommitState) == "function" then
+		synth:CommitState(state)
 	end
 	return totalWritten
 end
