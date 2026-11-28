@@ -316,6 +316,9 @@ function SoundSynthesis.new(params, sampleRate)
 		blockLpCoef = coefficient(sampleRate, 112),
 		bodyLp = {0, 0},
 		bodyLpCoef = {coefficient(sampleRate, 110), coefficient(sampleRate, 225)},
+		enginePresenceFilter = newBiquad(),
+		enginePresenceHz = 0,
+		enginePresenceCounter = 0,
 		turboLp = {0, 0},
 		turboLpCoef = coefficient(sampleRate, 2200),
 		dcInput = {0, 0},
@@ -337,9 +340,9 @@ function SoundSynthesis.new(params, sampleRate)
 		engineBusMix = params.engineSoundEnabled == false and 0 or 1,
 		exhaustBusMix = params.exhaustSoundEnabled == false and 0 or 1,
 		transmissionBusMix = params.transmissionSoundEnabled == false and 0 or 1,
-		busDcInput = {0, 0, 0, 0, 0, 0},
-		busDcOutput = {0, 0, 0, 0, 0, 0},
-		busClipEnv = {0, 0, 0, 0, 0, 0},
+		busDcInput = {0, 0, 0, 0},
+		busDcOutput = {0, 0, 0, 0},
+		busClipEnv = {0, 0, 0, 0},
 		roomLeft = makeDelay(sampleRate * 0.031, 0.36, 6500, sampleRate),
 		roomRight = makeDelay(sampleRate * 0.043, 0.31, 6200, sampleRate),
 		tunnelLeft = makeDelay(sampleRate * 0.084, 0.68, 3800, sampleRate),
@@ -480,8 +483,6 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			engineRight = buffer.create(frameCount * 4),
 			exhaustLeft = buffer.create(frameCount * 4),
 			exhaustRight = buffer.create(frameCount * 4),
-			transmissionLeft = buffer.create(frameCount * 4),
-			transmissionRight = buffer.create(frameCount * 4),
 		}
 	else
 		left = buffer.create(frameCount * 4)
@@ -761,6 +762,18 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		self.bodyLp[1] += self.bodyLpCoef[1] * (bodySource - self.bodyLp[1])
 		self.bodyLp[2] += self.bodyLpCoef[2] * (self.bodyLp[1] - self.bodyLp[2])
 		local bodyOut = self.bodyLp[2] * (0.55 * body)
+
+		-- Engine-bay microphone: retain a restrained midrange slice of the actual
+		-- cylinder/header pulses before the exhaust tubes colour them. This gives
+		-- the intake/engine source a real V10 firing texture instead of only low rumble.
+		self.enginePresenceCounter += 1
+		local enginePresenceTargetHz = clamp(380 + rpm * 0.075, 420, 1150)
+		if self.enginePresenceCounter % 64 == 1
+			or math.abs(enginePresenceTargetHz - self.enginePresenceHz) > 85 then
+			self.enginePresenceHz += (enginePresenceTargetHz - self.enginePresenceHz) * 0.35
+			setBandpass(self.enginePresenceFilter, sampleRate, self.enginePresenceHz, 0.9)
+		end
+		local enginePresence = processBiquad(self.enginePresenceFilter, bodySource)
 
 		-- A broad intake formant sweeps from bass/midrange to a clearer wail as rpm rises.
 		-- High-redline engines naturally reach a higher formant; low-revving engines do not.
@@ -1227,8 +1240,11 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local exhaustRight = (exhaustR * exhaustWeight + exhaustL * (1 - exhaustWeight))
 			* exhaustBalanceGain
 		local tickSound = self.tick * noise * 0.012 * (1 - rpmFraction) * (1 - rpmFraction)
-		local engineAux = self.blockLp * 1.2 + intake + tickSound
-			+ (headerLeft + headerRight) * 0.02
+		local engineAux = self.blockLp * 1.15
+			+ intake * 1.55
+			+ enginePresence * 0.30
+			+ tickSound
+			+ (headerLeft + headerRight) * 0.012
 			+ ersTone + boostWhine + superGulp + bov
 		-- The original worklet keeps transmission whine separate from the engine voice.
 		local gearBalanceGain = 0.45 + 0.55 * engineExhaustMix
@@ -1249,8 +1265,14 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local exhaustPop = pop * exhaustBalanceGain
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
 		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
-		local engineRawLeft = engineLayerLeft + windLeft + tyre
-		local engineRawRight = engineLayerRight + windRight + tyre * 0.98
+		-- Independent output trims keep the engine bay present without having
+		-- to overdrive the exhaust channel that already has the desired character.
+		local engineBusOutputGain = clamp(p.engineBusOutputGain or 1, 0, 2)
+		local exhaustBusOutputGain = clamp(p.exhaustBusOutputGain or 1, 0, 2)
+		local engineRawLeft = (engineLayerLeft + windLeft + tyre) * engineBusOutputGain
+		local engineRawRight = (engineLayerRight + windRight + tyre * 0.98) * engineBusOutputGain
+		local exhaustRawLeft = exhaustLayerLeft * exhaustBusOutputGain
+		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain
 
 		if renderBuses then
 			-- Synthesize all three physical buses in one pass through the expensive DSP.
@@ -1259,20 +1281,17 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 
 			local engineLeftDc = engineRawLeft - self.busDcInput[1] + 0.998 * self.busDcOutput[1]
 			local engineRightDc = engineRawRight - self.busDcInput[2] + 0.998 * self.busDcOutput[2]
-			local exhaustLeftDc = exhaustLayerLeft - self.busDcInput[3] + 0.998 * self.busDcOutput[3]
-			local exhaustRightDc = exhaustLayerRight - self.busDcInput[4] + 0.998 * self.busDcOutput[4]
-			local transmissionDc = transmissionLayer - self.busDcInput[5] + 0.998 * self.busDcOutput[5]
+			local exhaustLeftDc = exhaustRawLeft - self.busDcInput[3] + 0.998 * self.busDcOutput[3]
+			local exhaustRightDc = exhaustRawRight - self.busDcInput[4] + 0.998 * self.busDcOutput[4]
 
 			self.busDcInput[1] = engineRawLeft
 			self.busDcInput[2] = engineRawRight
-			self.busDcInput[3] = exhaustLayerLeft
-			self.busDcInput[4] = exhaustLayerRight
-			self.busDcInput[5] = transmissionLayer
+			self.busDcInput[3] = exhaustRawLeft
+			self.busDcInput[4] = exhaustRawRight
 			self.busDcOutput[1] = engineLeftDc
 			self.busDcOutput[2] = engineRightDc
 			self.busDcOutput[3] = exhaustLeftDc
 			self.busDcOutput[4] = exhaustRightDc
-			self.busDcOutput[5] = transmissionDc
 
 			buffer.writef32(busBuffers.engineLeft, sample * 4,
 				outputLimitWithEnvelope(self.busClipEnv, engineLeftDc, 1, master, clipAmount))
@@ -1282,10 +1301,6 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 				outputLimitWithEnvelope(self.busClipEnv, exhaustLeftDc, 3, master, clipAmount))
 			buffer.writef32(busBuffers.exhaustRight, sample * 4,
 				outputLimitWithEnvelope(self.busClipEnv, exhaustRightDc, 4, master, clipAmount))
-			buffer.writef32(busBuffers.transmissionLeft, sample * 4,
-				outputLimitWithEnvelope(self.busClipEnv, transmissionDc, 5, master, clipAmount))
-			buffer.writef32(busBuffers.transmissionRight, sample * 4,
-				outputLimitWithEnvelope(self.busClipEnv, transmissionDc, 6, master, clipAmount))
 		else
 			local leftRaw, rightRaw
 			if p.outputBus == "engine" then
@@ -1293,7 +1308,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			elseif p.outputBus == "exhaust" then
 				leftRaw, rightRaw = exhaustLayerLeft, exhaustLayerRight
 			elseif p.outputBus == "transmission" then
-				leftRaw, rightRaw = transmissionLayer, transmissionLayer
+				leftRaw, rightRaw = 0, 0
 			else
 				leftRaw = exhaustLayerLeft + engineLayerLeft + transmissionLayer + windLeft + tyre
 				rightRaw = exhaustLayerRight + engineLayerRight + transmissionLayer + windRight + tyre * 0.98
