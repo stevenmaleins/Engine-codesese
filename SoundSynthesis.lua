@@ -196,6 +196,7 @@ local function newExhaustChain(params, sampleRate, lengthScale)
 		tail = makeDelay(delayMs(params.tailLength), -0.10, 3600 - 1300 * muffler, sampleRate),
 		muffler = muffler,
 		chamberGain = params.chamberGain or 0.5,
+		exhaustRaw = clamp(params.exhaustRaw or 0, 0, 1),
 		mufLp = 0,
 		mufLpCoef = coefficient(sampleRate, 10000 - 7500 * muffler),
 		air = 0,
@@ -213,7 +214,8 @@ local function processExhaust(chain, input, load)
 	local mixed = collector + chain.chamberGain * chamber
 		+ chain.muffler * (0.5 * chain.mufLp - collector)
 	local tail = delayProcess(chain.tail, mixed)
-	local differentiated = tail + (0.055 + 0.13 * load) * (tail - chain.previous)
+	local edge = (0.055 + 0.13 * load) * (1 + 0.25 * chain.exhaustRaw)
+	local differentiated = tail + edge * (tail - chain.previous)
 	chain.previous = tail
 	local scaled = differentiated * (0.9 + 0.35 * (1 - chain.muffler))
 	local clipped = scaled > 0 and (2.2 * tanh(scaled / 2.2))
@@ -262,6 +264,11 @@ function SoundSynthesis.new(params, sampleRate)
 		superBumpPhase = 0,
 		superBumpEnvelope = 0,
 		superLastThrottle = 0,
+		superGulpEnvelope = 0,
+		superGulpLow = 0,
+		superGulpHigh = 0,
+		superGulpLowCoef = coefficient(sampleRate, 350),
+		superGulpHighCoef = coefficient(sampleRate, 3200),
 		bovSpoolHold = 0,
 		prevPsi = table.create(math.max(1, #firing), 0),
 		p0 = table.create(math.max(1, #firing), 0),
@@ -551,6 +558,7 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		local kmh = speed * 3.6
 		local rpmFraction = clamp(rpm / math.max(1, p.redline), 0, 1.5)
 		local boostWhine = 0
+		local superGulp = 0
 		local noise = self.rng:NextNumber(-1, 1)
 		local pinkNoise = nextPinkNoise(self)
 		self.audioTime += 1 / sampleRate
@@ -777,12 +785,19 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		-- The airflow bed runs on every turbo preset; p.whine enables the pitched whistle.
 		boostWhine = 0
 		if superWhine then
-			-- Belt-driven rotor speed follows engine RPM continuously.
+			-- A belt-driven twin-screw follows crank speed directly: no turbo-style spool lag.
 			local rpmFraction = clamp(rpm / math.max(1, p.redline), 0, 1.25)
-			local pitchDip = 1 - 0.095 * math.exp(-((rpmFraction - 0.48) / 0.17) ^ 2)
-			local pitchRise = 1 + 0.045 * rpmFraction
-			local targetHz = rpm / 60 * 2.8 * 4 * (p.whinePitch or 1)
-				* pitchDip * pitchRise
+			local targetHz = rpm / 60
+				* (p.superchargerDriveRatio or 2.8)
+				* (p.superchargerLobeOrder or 4)
+				* (p.whinePitch or 1)
+			-- Keep older supercharger presets on their existing pitch contour. The
+			-- Hellcat opts into the mechanically linear crank/RPM relationship.
+			if p.superchargerLinearPitch ~= true then
+				local pitchDip = 1 - 0.095 * math.exp(-((rpmFraction - 0.48) / 0.17) ^ 2)
+				local pitchRise = 1 + 0.045 * rpmFraction
+				targetHz *= pitchDip * pitchRise
+			end
 			local phaseStep = targetHz / sampleRate
 			self.superWhinePhase += phaseStep
 			if self.superWhinePhase >= 1 then
@@ -793,29 +808,46 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 				self.superWhinePhase2 -= math.floor(self.superWhinePhase2)
 			end
 
-			-- Track throttle with a quick attack and a short, smooth overrun fade.
-			local whineLoadTarget = load
-			local whineLoadTau = whineLoadTarget > self.superWhineLoad and 0.025 or 0.085
+			-- The Hellcat bypass closes with throttle. Drive this envelope from the
+			-- actual smoothed throttle, rather than adding another slow load filter.
+			local whineLoadTarget = p.superchargerThrottleDriven == true and physicalThrottle or load
+			local whineAttack = p.superchargerAttack or 0.025
+			local whineRelease = p.superchargerRelease or 0.085
+			local whineLoadTau = whineLoadTarget > self.superWhineLoad
+				and whineAttack or whineRelease
 			self.superWhineLoad += (whineLoadTarget - self.superWhineLoad)
 				* (1 - math.exp(-1 / (whineLoadTau * sampleRate)))
 			local mechanicalLoad = clamp(self.superWhineLoad, 0, 1)
 
 			local phase = self.superWhinePhase * TAU
 			local phase2 = self.superWhinePhase2 * TAU
+			local harmonicLift = clamp(p.superchargerHarmonicGain or 0, 0, 1.5)
 			local superWave = math.sin(phase)
 				+ mechanicalLoad * (
 					0.60 * math.sin(phase2 * 2)
 					+ 0.35 * math.sin(phase * 3)
 					+ 0.25 * math.sin(phase2 * 4)
 					+ 0.08 * math.sin(phase * 5 + 0.18)
+					-- Extra upper rotor/mesh harmonics give the loaded Hellcat its
+					-- sharper metallic 2-5 kHz scream without making idle tonal.
+					+ harmonicLift * (
+						0.34 * math.sin(phase * 3 + 0.03)
+						+ 0.28 * math.sin(phase2 * 4 + 0.08)
+						+ 0.18 * math.sin(phase * 5 + 0.18)
+						+ 0.12 * math.sin(phase2 * 6 + 0.25)
+					)
 				)
 
-			-- A short low rotor/belt "bump" on throttle pickup, followed by
-			-- a slight mid-range dip and a stronger high-RPM whine.
-			if physicalThrottle > self.superLastThrottle + 0.12 then
-				self.superBumpEnvelope = math.max(self.superBumpEnvelope, 1)
+			-- A throttle stab closes the bypass and produces a short intake gulp
+			-- plus a restrained low rotor/belt bump.
+			local throttleRise = math.max(0, physicalThrottle - self.superLastThrottle)
+			if throttleRise > (p.superchargerTipInThreshold or 0.025) then
+				local tipIn = clamp(throttleRise * (p.superchargerTipInScale or 3), 0, 1)
+				self.superBumpEnvelope = math.max(self.superBumpEnvelope, tipIn)
+				self.superGulpEnvelope = math.max(self.superGulpEnvelope, tipIn)
 			end
 			self.superLastThrottle = physicalThrottle
+
 			local bumpHz = 150 + 0.035 * rpm
 			self.superBumpPhase += bumpHz / sampleRate
 			if self.superBumpPhase >= 1 then
@@ -824,15 +856,33 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 			local bump = math.sin(self.superBumpPhase * TAU) * self.superBumpEnvelope
 			self.superBumpEnvelope *= math.exp(-1 / (0.075 * sampleRate))
 
+			-- Band-limit white noise into a brief suction/air gulp on tip-in.
+			if (p.superchargerGulp or 0) > 0 then
+				self.superGulpLow += self.superGulpLowCoef * (noise - self.superGulpLow)
+				self.superGulpHigh += self.superGulpHighCoef * (noise - self.superGulpHigh)
+				self.superGulpEnvelope *= math.exp(-1
+					/ ((p.superchargerGulpRelease or 0.055) * sampleRate))
+				superGulp = (self.superGulpHigh - self.superGulpLow)
+					* self.superGulpEnvelope * p.superchargerGulp
+			end
+
 			local engineRunningTarget = state.running == false and 0 or 1
 			self.superWhineDriven += (engineRunningTarget - self.superWhineDriven)
 				* (1 - math.exp(-1 / (0.15 * sampleRate)))
-			local rpmContour = 0.78 + 0.12 * math.cos(rpmFraction * TAU * 1.2)
-			local rpmMix = math.pow(math.min(1, rpmFraction * 1.1), 1.8)
-			local loadMix = 0.06 + 0.94 * math.pow(mechanicalLoad, 0.72)
-			local superGain = (p.whine or 0) * self.superWhineDriven
-				* loadMix * rpmMix * rpmContour * 0.16
-			boostWhine = superWave * superGain + bump * superGain * 0.30
+			local rpmExponent = p.superchargerRpmExponent or 1.8
+			local rpmMix = math.pow(math.min(1, rpmFraction * 1.1), rpmExponent)
+			local loadFloor = clamp(p.superchargerLoadFloor or 0.06, 0, 1)
+			local loadExponent = p.superchargerLoadExponent or 0.72
+			local loadMix = loadFloor + (1 - loadFloor)
+				* math.pow(mechanicalLoad, loadExponent)
+			local rpmContour = p.superchargerLinearPitch == true
+				and 1 or (0.78 + 0.12 * math.cos(rpmFraction * TAU * 1.2))
+			local superGain = (p.whine or 0) * (p.superchargerGain or 0.16)
+				* self.superWhineDriven * loadMix * rpmMix * rpmContour
+			local bumpGain = p.superchargerBumpGain or 0
+			boostWhine = superWave * superGain
+				+ bump * (superGain * 0.30 + bumpGain)
+			superGulp *= self.superWhineDriven
 		end
 
 		if p.induction == "turbo" then
@@ -1140,7 +1190,7 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		local tickSound = self.tick * noise * 0.012 * (1 - rpmFraction) * (1 - rpmFraction)
 		local engineAux = self.blockLp * 1.2 + intake + tickSound
 			+ (headerLeft + headerRight) * 0.02 + gearTone * 0.90
-			+ ersTone + boostWhine + bov + pop
+			+ ersTone + boostWhine + superGulp + bov + pop
 		local auxiliaryMix = 0.35 + 0.65 * mic
 		local leftRaw = exhaustLeft + engineAux * auxiliaryMix + bodyOut + windLeft + tyre
 		local rightRaw = exhaustRight + engineAux * auxiliaryMix + bodyOut + windRight + tyre * 0.98
