@@ -312,11 +312,6 @@ function SoundSynthesis.new(params, sampleRate)
 		blockLpCoef = coefficient(sampleRate, 112),
 		bodyLp = {0, 0},
 		bodyLpCoef = {coefficient(sampleRate, 110), coefficient(sampleRate, 225)},
-		-- A short, under-hood combustion path keeps the engine bus alive when the exhaust is muted.
-		engineCoreLp = {0, 0},
-		engineCoreHp = {0, 0},
-		engineCoreLpCoef = coefficient(sampleRate, 3200),
-		engineCoreHpCoef = coefficient(sampleRate, 95),
 		turboLp = {0, 0},
 		turboLpCoef = coefficient(sampleRate, 2200),
 		dcInput = {0, 0},
@@ -498,12 +493,6 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		0, 1
 	)
 	local body = p.body or 2.5
-	local engineCoreGain = clamp(p.engineCoreGain or 0.052, 0, 0.16)
-		* math.sqrt(4 / math.max(1, #(p.firing or {})))
-	if p.induction == "turbo" then
-		-- The turbine absorbs part of the exhaust-port pulse before it reaches the engine bay.
-		engineCoreGain *= 0.72
-	end
 	local windAmount = p.wind or 1
 	local openAir = p.openAir == true
 	local banks = p.banks or 1
@@ -717,14 +706,6 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 
 		local rawHeaderLeft = bank0
 		local rawHeaderRight = banks > 1 and bank1 or bank0
-		-- Model the near-field cylinder/head pulse separately from the long exhaust path.
-		-- A broad 95 Hz–3.2 kHz band keeps firing texture without adding the tailpipe tone.
-		self.engineCoreLp[1] += self.engineCoreLpCoef * (rawHeaderLeft - self.engineCoreLp[1])
-		self.engineCoreHp[1] += self.engineCoreHpCoef * (self.engineCoreLp[1] - self.engineCoreHp[1])
-		self.engineCoreLp[2] += self.engineCoreLpCoef * (rawHeaderRight - self.engineCoreLp[2])
-		self.engineCoreHp[2] += self.engineCoreHpCoef * (self.engineCoreLp[2] - self.engineCoreHp[2])
-		local engineCoreLeft = (self.engineCoreLp[1] - self.engineCoreHp[1]) * engineCoreGain
-		local engineCoreRight = (self.engineCoreLp[2] - self.engineCoreHp[2]) * engineCoreGain
 		local bodySource = rawHeaderLeft + rawHeaderRight
 		local headerLeft = rawHeaderLeft
 		local headerRight = rawHeaderRight
@@ -1225,21 +1206,21 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 			* exhaustBalanceGain
 		local tickSound = self.tick * noise * 0.012 * (1 - rpmFraction) * (1 - rpmFraction)
 		local engineAux = self.blockLp * 1.2 + intake + tickSound
-			+ (headerLeft + headerRight) * 0.02 + gearTone * 0.90
+			+ (headerLeft + headerRight) * 0.02
 			+ ersTone + boostWhine + superGulp + bov
+		-- The original worklet keeps transmission whine separate from the engine voice.
+		local gearBalanceGain = 0.45 + 0.55 * engineExhaustMix
+		local gearLayer = gearTone * 0.90 * gearBalanceGain
 		-- Fade the independent buses rather than hard-gating the waveform.
 		self.engineBusMix += (engineBusTarget - self.engineBusMix) * busFadeAlpha
 		self.exhaustBusMix += (exhaustBusTarget - self.exhaustBusMix) * busFadeAlpha
-		-- Give the engine bus a little more headroom only when it is auditioned alone.
-		-- With both buses on, the established overall balance stays almost unchanged.
-		local engineSoloGain = 1 + 0.45 * (1 - self.exhaustBusMix)
-		local engineCoreMix = 0.72 + 0.28 * math.sqrt(load)
-		-- Scale the engine voice and added combustion core with the reference balance.
-		-- Keep the low body resonance as its own engine-bus layer, like the source worklet.
-		local engineLayerLeft = ((engineAux + engineCoreLeft * engineCoreMix) * engineBalanceGain + bodyOut)
-			* self.engineBusMix * engineSoloGain
-		local engineLayerRight = ((engineAux + engineCoreRight * engineCoreMix) * engineBalanceGain + bodyOut)
-			* self.engineBusMix * engineSoloGain
+		-- Port of the creator's original four-part mix:
+		-- exhaust voice * os + engine/intake voice * ps + body resonance + gearbox voice * gear mix.
+		-- No extra engine-only boost or synthetic combustion layer is added.
+		local engineLayerLeft = (engineAux * engineBalanceGain + bodyOut + gearLayer)
+			* self.engineBusMix
+		local engineLayerRight = (engineAux * engineBalanceGain + bodyOut + gearLayer)
+			* self.engineBusMix
 		-- Afterfire is part of the exhaust path and follows the exhaust-side balance.
 		local exhaustPop = pop * exhaustBalanceGain
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
