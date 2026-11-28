@@ -20,7 +20,6 @@ return {
 	valve = "auto",
 	valveRpm = 3000,
 	valveCold = 0,
-	name = "Lexus LFA (4.8 V10)",
 	launchRpm = 4000,
 	brakeG = 1.15,
 	gearbox = "seq",
