@@ -789,7 +789,11 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local engineScreamSignal = 0
 		if engineScreamGain > 0 then
 			self.engineScreamCounter += 1
-			local screamTargetHz = clamp(rpm * engineScreamOrderHzPerRpm, 650, 2700)
+			-- Give the harmonic a gentle extra rise only in the top 40% of the rev range.
+			-- At the 9,000 RPM LFA redline this is an 8% pitch lift, not a level boost.
+			local screamPitchBlend = clamp((rpmFraction - 0.60) / 0.40, 0, 1)
+			local screamPitchLift = 1 + 0.08 * screamPitchBlend * screamPitchBlend * (3 - 2 * screamPitchBlend)
+			local screamTargetHz = clamp(rpm * engineScreamOrderHzPerRpm * screamPitchLift, 650, 2700)
 			if self.engineScreamCounter % 64 == 1
 				or math.abs(screamTargetHz - self.engineScreamHz) > 90 then
 				self.engineScreamHz += (screamTargetHz - self.engineScreamHz) * 0.28
