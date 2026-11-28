@@ -33,7 +33,7 @@ end
 -- so it never overflows small screens / phones)
 ----------------------------------------------------------------------
 local DESIGN_W = 620
-local PANEL_H = 380
+local PANEL_H = 426
 local POPUP_H = 224
 local POPUP_GAP = 8
 local EDGE_MARGIN = 16
@@ -724,9 +724,74 @@ local outsideButton = makeButton(perspectiveCard, "OUTSIDE", {
 })
 
 ----------------------------------------------------------------------
+-- Creator-style engine/exhaust balance (Tail -> Mixed -> Bay)
+----------------------------------------------------------------------
+local soundBalanceRow = makeRow(38, 8)
+local soundBalanceCard = newFrame(soundBalanceRow, {
+	Size = UDim2.fromScale(1, 1),
+}, 10)
+stroke(soundBalanceCard, COLORS.line, 1, 0.3)
+newLabel(soundBalanceCard, "SOUND BALANCE", 9, Enum.Font.GothamBold, COLORS.muted, {
+	Position = UDim2.fromOffset(12, 3),
+	Size = UDim2.fromOffset(106, 13),
+})
+local soundBalanceValueLabel = newLabel(soundBalanceCard, "TAIL  30%", 10, Enum.Font.GothamBold, COLORS.text, {
+	Position = UDim2.fromOffset(12, 18),
+	Size = UDim2.fromOffset(106, 14),
+})
+
+local soundBalanceTrack = Instance.new("TextButton")
+soundBalanceTrack.Name = "EngineExhaustBalanceTrack"
+soundBalanceTrack.AutoButtonColor = false
+soundBalanceTrack.BackgroundColor3 = COLORS.line
+soundBalanceTrack.BorderSizePixel = 0
+soundBalanceTrack.Text = ""
+soundBalanceTrack.Position = UDim2.fromOffset(126, 8)
+soundBalanceTrack.Size = UDim2.new(1, -140, 0, 8)
+soundBalanceTrack.Parent = soundBalanceCard
+corner(soundBalanceTrack, 4)
+
+local soundBalanceFill = newFrame(soundBalanceTrack, {
+	Size = UDim2.new(0.30, 0, 1, 0),
+	BackgroundColor3 = COLORS.accent,
+}, 4)
+local soundBalanceThumb = newFrame(soundBalanceTrack, {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.30, 0, 0.5, 0),
+	Size = UDim2.fromOffset(14, 14),
+	BackgroundColor3 = COLORS.text,
+}, 7)
+stroke(soundBalanceThumb, COLORS.accentDim, 1, 0.1)
+newLabel(soundBalanceTrack, "TAIL", 8, Enum.Font.GothamBold, COLORS.muted, {
+	Position = UDim2.new(0, 0, 1, 2),
+	Size = UDim2.fromOffset(32, 12),
+})
+newLabel(soundBalanceTrack, "MIXED", 8, Enum.Font.GothamBold, COLORS.muted, {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 1, 2),
+	Size = UDim2.fromOffset(48, 12),
+	TextXAlignment = Enum.TextXAlignment.Center,
+})
+newLabel(soundBalanceTrack, "BAY", 8, Enum.Font.GothamBold, COLORS.muted, {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, 0, 1, 2),
+	Size = UDim2.fromOffset(28, 12),
+	TextXAlignment = Enum.TextXAlignment.Right,
+})
+
+local function updateSoundBalanceVisual(value)
+	value = math.clamp(tonumber(value) or 0.30, 0, 1)
+	soundBalanceFill.Size = UDim2.new(value, 0, 1, 0)
+	soundBalanceThumb.Position = UDim2.new(value, 0, 0.5, 0)
+	local mode = value < 0.33 and "TAIL" or (value < 0.66 and "MIXED" or "BAY")
+	soundBalanceValueLabel.Text = string.format("%s  %d%%", mode, math.floor(value * 100 + 0.5))
+end
+updateSoundBalanceVisual(0.30)
+
+----------------------------------------------------------------------
 -- Key hints
 ----------------------------------------------------------------------
-local footerRow = makeRow(16, 8)
+local footerRow = makeRow(16, 9)
 local footerLayout = Instance.new("UIListLayout")
 footerLayout.FillDirection = Enum.FillDirection.Horizontal
 footerLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -1047,6 +1112,39 @@ track(outsideButton.MouseButton1Click:Connect(function()
 	commandEvent:Fire("SetSoundPerspective", "outside")
 end))
 
+local draggingSoundBalance = false
+local lastSoundBalanceSent = nil
+local function sendSoundBalanceFromPointer(pointerX)
+	local width = soundBalanceTrack.AbsoluteSize.X
+	if width <= 0 then return end
+	local value = math.clamp((pointerX - soundBalanceTrack.AbsolutePosition.X) / width, 0, 1)
+	value = math.floor(value * 100 + 0.5) / 100
+	updateSoundBalanceVisual(value)
+	if lastSoundBalanceSent ~= value then
+		lastSoundBalanceSent = value
+		commandEvent:Fire("SetEngineExhaustMix", value)
+	end
+end
+
+track(soundBalanceTrack.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		draggingSoundBalance = true
+		sendSoundBalanceFromPointer(input.Position.X)
+	end
+end))
+track(UserInputService.InputChanged:Connect(function(input)
+	if not draggingSoundBalance then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		sendSoundBalanceFromPointer(input.Position.X)
+	end
+end))
+track(UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		draggingSoundBalance = false
+		lastSoundBalanceSent = nil
+	end
+end))
+
 local function setGearWhineMultiplier(value)
 	local multiplier = math.clamp(tonumber(value) or 1, 0, 3)
 	multiplier = math.floor(multiplier * 100 + 0.5) / 100
@@ -1178,6 +1276,13 @@ local function applySnapshot(snapshot)
 		shown.exhaustSoundOn = exhaustOn
 		exhaustSoundButton.Text = "EXHAUST  " .. (exhaustOn and "ON" or "OFF")
 		styleButton(exhaustSoundButton, exhaustOn and COLORS.accentBg or COLORS.surface, exhaustOn and COLORS.accent or COLORS.muted, exhaustOn and COLORS.accentDim or COLORS.line)
+	end
+
+	-- Keep the balance slider synchronized with the authoritative audio state.
+	local engineExhaustMix = math.clamp(tonumber(snapshot.engineExhaustMix) or 0.30, 0, 1)
+	if shown.engineExhaustMix ~= engineExhaustMix then
+		shown.engineExhaustMix = engineExhaustMix
+		updateSoundBalanceVisual(engineExhaustMix)
 	end
 
 	-- The selected listening perspective is shown as a two-way switch.

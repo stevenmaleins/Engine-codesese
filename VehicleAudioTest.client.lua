@@ -62,6 +62,7 @@ local windLevel = 0.30 -- 0..1 multiplier of the selected preset's wind amount
 local backfireEnabled = false
 local engineSoundEnabled = true
 local exhaustSoundEnabled = true
+local engineExhaustMix = 0.30 -- Creator reference: 0 = tail, 1 = engine bay
 local soundPerspective = "outside" -- "outside" or "cabin"
 
 local currentIndex = supraIndex
@@ -116,10 +117,12 @@ local function applySoundOptionsTo(target, windBase, popsBase, gearWhineBase)
 	target.gearWhine = gearWhineBase * gearWhineMultiplier
 	target.engineSoundEnabled = engineSoundEnabled
 	target.exhaustSoundEnabled = exhaustSoundEnabled
-	-- The cabin profile adds windshield/body filtering, less wind, and a closer engine balance.
+	target.engineExhaustMix = engineExhaustMix
+	-- Keep the original mic field synchronized for compatibility with older callers.
+	target.mic = engineExhaustMix
+	-- Listening perspective is handled separately by the cabin profile and wind/room mix.
 	target.cabin = inCabin and 1 or 0
 	target.cabinMix = inCabin and 0.78 or 0
-	target.mic = inCabin and 0.42 or 0.22
 	target.room = inCabin and 0.06 or 0.10
 end
 
@@ -168,6 +171,7 @@ local function publishSnapshot(state)
 		backfireEnabled = backfireEnabled,
 		engineSoundEnabled = engineSoundEnabled,
 		exhaustSoundEnabled = exhaustSoundEnabled,
+		engineExhaustMix = engineExhaustMix,
 		soundPerspective = soundPerspective,
 		gearWhineMultiplier = gearWhineMultiplier,
 		gearWhinePresetLevel = baseGearWhine,
@@ -297,6 +301,10 @@ commandEvent.Event:Connect(function(action, value)
 		refreshSoundSettings()
 	elseif action == "SetExhaustSoundEnabled" then
 		exhaustSoundEnabled = value == true
+		refreshSoundSettings()
+	elseif action == "SetEngineExhaustMix" then
+		engineExhaustMix = math.clamp(tonumber(value) or engineExhaustMix, 0, 1)
+		engineExhaustMix = math.floor(engineExhaustMix * 100 + 0.5) / 100
 		refreshSoundSettings()
 	elseif action == "SetSoundPerspective" then
 		if value == "cabin" or value == "outside" then

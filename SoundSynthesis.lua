@@ -492,7 +492,11 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 	local cutBurstFrom, cutBurstTo = mixState("cutBurst", 0)
 	local throttleFrom, throttleTo = mixState("requestedThrottle", state.throttle or 0)
 	local gearWhine = p.gearWhine or 0
-	local mic = clamp(p.mic or 0.3, 0, 1)
+	-- Keep the engine/exhaust balance independent from the cabin/outside mic profile.
+	local engineExhaustMix = clamp(
+		p.engineExhaustMix ~= nil and p.engineExhaustMix or p.mic or 0.3,
+		0, 1
+	)
 	local body = p.body or 2.5
 	local engineCoreGain = clamp(p.engineCoreGain or 0.052, 0, 0.16)
 		* math.sqrt(4 / math.max(1, #(p.firing or {})))
@@ -1212,29 +1216,32 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		-- Reference-style mix: the exhaust is the main voice; the intake/body layers
 		-- supply low-mid weight, and accessories sit around the engine rather than on top.
 		local exhaustWeight = banks > 1 and 0.70 or 0.60
+		-- Match the creator's Tail -> Mixed -> Bay gain curves.
+		local exhaustBalanceGain = 1 - 0.75 * engineExhaustMix
+		local engineBalanceGain = 0.35 + 0.65 * engineExhaustMix
 		local exhaustLeft = (exhaustL * exhaustWeight + exhaustR * (1 - exhaustWeight))
-			* (1 - 0.75 * mic)
+			* exhaustBalanceGain
 		local exhaustRight = (exhaustR * exhaustWeight + exhaustL * (1 - exhaustWeight))
-			* (1 - 0.75 * mic)
+			* exhaustBalanceGain
 		local tickSound = self.tick * noise * 0.012 * (1 - rpmFraction) * (1 - rpmFraction)
 		local engineAux = self.blockLp * 1.2 + intake + tickSound
 			+ (headerLeft + headerRight) * 0.02 + gearTone * 0.90
 			+ ersTone + boostWhine + superGulp + bov
-		local auxiliaryMix = 0.35 + 0.65 * mic
 		-- Fade the independent buses rather than hard-gating the waveform.
 		self.engineBusMix += (engineBusTarget - self.engineBusMix) * busFadeAlpha
 		self.exhaustBusMix += (exhaustBusTarget - self.exhaustBusMix) * busFadeAlpha
 		-- Give the engine bus a little more headroom only when it is auditioned alone.
 		-- With both buses on, the established overall balance stays almost unchanged.
 		local engineSoloGain = 1 + 0.45 * (1 - self.exhaustBusMix)
-		local engineCommon = engineAux * auxiliaryMix + bodyOut
 		local engineCoreMix = 0.72 + 0.28 * math.sqrt(load)
-		local engineLayerLeft = (engineCommon + engineCoreLeft * engineCoreMix)
+		-- Scale the engine voice and added combustion core with the reference balance.
+		-- Keep the low body resonance as its own engine-bus layer, like the source worklet.
+		local engineLayerLeft = ((engineAux + engineCoreLeft * engineCoreMix) * engineBalanceGain + bodyOut)
 			* self.engineBusMix * engineSoloGain
-		local engineLayerRight = (engineCommon + engineCoreRight * engineCoreMix)
+		local engineLayerRight = ((engineAux + engineCoreRight * engineCoreMix) * engineBalanceGain + bodyOut)
 			* self.engineBusMix * engineSoloGain
-		-- Afterfire belongs to the exhaust channel, so each bus can be auditioned alone.
-		local exhaustPop = pop * auxiliaryMix
+		-- Afterfire is part of the exhaust path and follows the exhaust-side balance.
+		local exhaustPop = pop * exhaustBalanceGain
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
 		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
 		local leftRaw = exhaustLayerLeft + engineLayerLeft + windLeft + tyre
