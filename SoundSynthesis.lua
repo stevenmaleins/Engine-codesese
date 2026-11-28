@@ -312,6 +312,11 @@ function SoundSynthesis.new(params, sampleRate)
 		blockLpCoef = coefficient(sampleRate, 112),
 		bodyLp = {0, 0},
 		bodyLpCoef = {coefficient(sampleRate, 110), coefficient(sampleRate, 225)},
+		-- A short, under-hood combustion path keeps the engine bus alive when the exhaust is muted.
+		engineCoreLp = {0, 0},
+		engineCoreHp = {0, 0},
+		engineCoreLpCoef = coefficient(sampleRate, 3200),
+		engineCoreHpCoef = coefficient(sampleRate, 95),
 		turboLp = {0, 0},
 		turboLpCoef = coefficient(sampleRate, 2200),
 		dcInput = {0, 0},
@@ -489,6 +494,12 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 	local gearWhine = p.gearWhine or 0
 	local mic = clamp(p.mic or 0.3, 0, 1)
 	local body = p.body or 2.5
+	local engineCoreGain = clamp(p.engineCoreGain or 0.052, 0, 0.16)
+		* math.sqrt(4 / math.max(1, #(p.firing or {})))
+	if p.induction == "turbo" then
+		-- The turbine absorbs part of the exhaust-port pulse before it reaches the engine bay.
+		engineCoreGain *= 0.72
+	end
 	local windAmount = p.wind or 1
 	local openAir = p.openAir == true
 	local banks = p.banks or 1
@@ -702,6 +713,14 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 
 		local rawHeaderLeft = bank0
 		local rawHeaderRight = banks > 1 and bank1 or bank0
+		-- Model the near-field cylinder/head pulse separately from the long exhaust path.
+		-- A broad 95 Hz–3.2 kHz band keeps firing texture without adding the tailpipe tone.
+		self.engineCoreLp[1] += self.engineCoreLpCoef * (rawHeaderLeft - self.engineCoreLp[1])
+		self.engineCoreHp[1] += self.engineCoreHpCoef * (self.engineCoreLp[1] - self.engineCoreHp[1])
+		self.engineCoreLp[2] += self.engineCoreLpCoef * (rawHeaderRight - self.engineCoreLp[2])
+		self.engineCoreHp[2] += self.engineCoreHpCoef * (self.engineCoreLp[2] - self.engineCoreHp[2])
+		local engineCoreLeft = (self.engineCoreLp[1] - self.engineCoreHp[1]) * engineCoreGain
+		local engineCoreRight = (self.engineCoreLp[2] - self.engineCoreHp[2]) * engineCoreGain
 		local bodySource = rawHeaderLeft + rawHeaderRight
 		local headerLeft = rawHeaderLeft
 		local headerRight = rawHeaderRight
@@ -1205,13 +1224,21 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		-- Fade the independent buses rather than hard-gating the waveform.
 		self.engineBusMix += (engineBusTarget - self.engineBusMix) * busFadeAlpha
 		self.exhaustBusMix += (exhaustBusTarget - self.exhaustBusMix) * busFadeAlpha
-		local engineLayer = (engineAux * auxiliaryMix + bodyOut) * self.engineBusMix
+		-- Give the engine bus a little more headroom only when it is auditioned alone.
+		-- With both buses on, the established overall balance stays almost unchanged.
+		local engineSoloGain = 1 + 0.45 * (1 - self.exhaustBusMix)
+		local engineCommon = engineAux * auxiliaryMix + bodyOut
+		local engineCoreMix = 0.72 + 0.28 * math.sqrt(load)
+		local engineLayerLeft = (engineCommon + engineCoreLeft * engineCoreMix)
+			* self.engineBusMix * engineSoloGain
+		local engineLayerRight = (engineCommon + engineCoreRight * engineCoreMix)
+			* self.engineBusMix * engineSoloGain
 		-- Afterfire belongs to the exhaust channel, so each bus can be auditioned alone.
 		local exhaustPop = pop * auxiliaryMix
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
 		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
-		local leftRaw = exhaustLayerLeft + engineLayer + windLeft + tyre
-		local rightRaw = exhaustLayerRight + engineLayer + windRight + tyre * 0.98
+		local leftRaw = exhaustLayerLeft + engineLayerLeft + windLeft + tyre
+		local rightRaw = exhaustLayerRight + engineLayerRight + windRight + tyre * 0.98
 
 		-- Smooth the cabin/exterior transition to avoid a click when switching perspective.
 		local cabinAlpha = cabinMixTarget > self.cabinMix and cabinAttackAlpha or cabinReleaseAlpha
