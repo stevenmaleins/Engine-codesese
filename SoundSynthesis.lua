@@ -881,7 +881,7 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 				* self.superWhineDriven * loadMix * rpmMix * rpmContour
 			local bumpGain = p.superchargerBumpGain or 0
 			boostWhine = superWave * superGain
-				+ bump * (superGain * 0.30 + bumpGain)
+				+ bump * (superGain * 0.30 + bumpGain * self.superWhineDriven)
 			superGulp *= self.superWhineDriven
 		end
 
