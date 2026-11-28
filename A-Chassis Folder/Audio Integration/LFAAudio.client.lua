@@ -142,6 +142,10 @@ local function cleanup()
 end
 
 local function startOutputs()
+	-- One DSP instance calculates the engine, exhaust and gear layers together.
+	-- Each layer is then written to its own spatial emitter without re-running
+	-- the 10-cylinder combustion and exhaust calculations three times.
+	local synth = SoundSynthesis.new(params, 48000)
 	local busDefinitions = {
 		{ name = "engine", parent = enginePart },
 		{ name = "exhaust", parent = exhaustPart },
@@ -149,13 +153,11 @@ local function startOutputs()
 	}
 
 	for _, definition in ipairs(busDefinitions) do
-		local busParams = table.clone(params)
-		busParams.outputBus = definition.name
-		local synth = SoundSynthesis.new(busParams, 48000)
-
 		local output, outputError = AudioOutput.Start(synth, definition.parent, {
 			listenerParent = camera,
 			emitterName = "LFAProcedural_" .. definition.name,
+			busName = definition.name,
+			windowSize = Enum.AudioWindowSize.Large,
 		})
 		if not output then
 			error(outputError or ("Audio output failed for " .. definition.name))
@@ -251,13 +253,13 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 	}
 
 	for _, output in ipairs(outputs) do
-		if output.running then
-			output:WriteForDelta(state, dt)
-		else
+		if not output.running then
 			cleanup()
 			return
 		end
 	end
+
+	AudioOutput.WriteBusesForDelta(outputs, state, dt)
 end)
 
 carDestroyConnection = car.Destroying:Connect(cleanup)

@@ -41,7 +41,7 @@ No audio UI is added. Existing `Sound` objects below the three named source part
 
 The current `AudioOutput` implementation uses `AudioStreamWriter`. Roblox documents this API as Studio-only and unavailable in Team Create. This integration is therefore for **local Roblox Studio testing**; it is not a working published-game/multiplayer audio solution with the current output backend. See the [AudioStreamWriter documentation](https://create.roblox.com/docs/reference/engine/classes/AudioStreamWriter).
 
-The adapter creates three independent synthesis instances so each bus can be spatialized at its own BasePart. This is intentionally simple for the first LFA test; performance should be profiled in Studio before adding more simultaneous cars.
+The adapter uses **one synthesis instance** to calculate all three buses in a single pass, then fans the resulting engine, exhaust and transmission buffers out to three spatial writers. The writers use the Large buffer setting to reduce underruns (with a little extra buffering latency). This avoids repeating the 10-cylinder DSP three times per audio frame.
 
 ## First test
 

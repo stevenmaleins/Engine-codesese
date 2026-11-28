@@ -108,24 +108,28 @@ local function raisedSineWindow(angleDegrees, startDegrees, endDegrees)
 	return value * value
 end
 
-local function outputLimit(self, signal, channel, master, clipAmount)
+local function outputLimitWithEnvelope(envelopes, signal, channel, master, clipAmount)
 	if clipAmount <= 0 then
 		return tanh(signal * master * 1.8)
 	end
 
 	local magnitude = math.abs(signal)
-	local envelope = self.clipEnv[channel]
+	local envelope = envelopes[channel]
 	if magnitude > envelope then
 		envelope += (magnitude - envelope) * 0.02
 	else
 		envelope += (magnitude - envelope) * 0.0003
 	end
-	self.clipEnv[channel] = math.max(0, envelope)
+	envelopes[channel] = math.max(0, envelope)
 
 	local peak = math.max(0.001, envelope)
 	local ceiling = peak * (1 - 0.8 * clipAmount)
 	local limited = clamp(signal, -ceiling, ceiling) * math.pow(peak / ceiling, 0.8)
 	return tanh(limited * master * 1.8)
+end
+
+local function outputLimit(self, signal, channel, master, clipAmount)
+	return outputLimitWithEnvelope(self.clipEnv, signal, channel, master, clipAmount)
 end
 
 local function makeDelay(delaySamples, feedback, lpCutoff, sampleRate)
@@ -333,6 +337,9 @@ function SoundSynthesis.new(params, sampleRate)
 		engineBusMix = params.engineSoundEnabled == false and 0 or 1,
 		exhaustBusMix = params.exhaustSoundEnabled == false and 0 or 1,
 		transmissionBusMix = params.transmissionSoundEnabled == false and 0 or 1,
+		busDcInput = {0, 0, 0, 0, 0, 0},
+		busDcOutput = {0, 0, 0, 0, 0, 0},
+		busClipEnv = {0, 0, 0, 0, 0, 0},
 		roomLeft = makeDelay(sampleRate * 0.031, 0.36, 6500, sampleRate),
 		roomRight = makeDelay(sampleRate * 0.043, 0.31, 6200, sampleRate),
 		tunnelLeft = makeDelay(sampleRate * 0.084, 0.68, 3800, sampleRate),
@@ -459,14 +466,27 @@ function SoundSynthesis:_CheckEvents(state)
 	self.previousSpeed = state.speed or 0
 end
 
-function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart, alphaEnd)
+local function renderBlock(self, state, frameCount, previousState, alphaStart, alphaEnd, renderBuses)
 	assert(type(state) == "table", "RenderBlock expects engine state")
 	frameCount = math.floor(clamp(frameCount or 512, 1, 4096))
 
 	local p = self.params
 	local sampleRate = self.sampleRate
-	local left = buffer.create(frameCount * 4)
-	local right = buffer.create(frameCount * 4)
+	local left, right
+	local busBuffers
+	if renderBuses then
+		busBuffers = {
+			engineLeft = buffer.create(frameCount * 4),
+			engineRight = buffer.create(frameCount * 4),
+			exhaustLeft = buffer.create(frameCount * 4),
+			exhaustRight = buffer.create(frameCount * 4),
+			transmissionLeft = buffer.create(frameCount * 4),
+			transmissionRight = buffer.create(frameCount * 4),
+		}
+	else
+		left = buffer.create(frameCount * 4)
+		right = buffer.create(frameCount * 4)
+	end
 	local fromState = previousState or self.previousState or state
 	alphaStart = clamp(alphaStart or 0, 0, 1)
 	alphaEnd = clamp(alphaEnd or 1, alphaStart, 1)
@@ -1229,63 +1249,113 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 		local exhaustPop = pop * exhaustBalanceGain
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
 		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
-		local leftRaw, rightRaw
-		if p.outputBus == "engine" then
-			leftRaw, rightRaw = engineLayerLeft, engineLayerRight
-		elseif p.outputBus == "exhaust" then
-			leftRaw, rightRaw = exhaustLayerLeft, exhaustLayerRight
-		elseif p.outputBus == "transmission" then
-			leftRaw, rightRaw = transmissionLayer, transmissionLayer
+		local engineRawLeft = engineLayerLeft + windLeft + tyre
+		local engineRawRight = engineLayerRight + windRight + tyre * 0.98
+
+		if renderBuses then
+			-- Synthesize all three physical buses in one pass through the expensive DSP.
+			local master = p.master or 1
+			local clipAmount = clamp(p.clip or 0.15, 0, 1)
+
+			local engineLeftDc = engineRawLeft - self.busDcInput[1] + 0.998 * self.busDcOutput[1]
+			local engineRightDc = engineRawRight - self.busDcInput[2] + 0.998 * self.busDcOutput[2]
+			local exhaustLeftDc = exhaustLayerLeft - self.busDcInput[3] + 0.998 * self.busDcOutput[3]
+			local exhaustRightDc = exhaustLayerRight - self.busDcInput[4] + 0.998 * self.busDcOutput[4]
+			local transmissionDc = transmissionLayer - self.busDcInput[5] + 0.998 * self.busDcOutput[5]
+
+			self.busDcInput[1] = engineRawLeft
+			self.busDcInput[2] = engineRawRight
+			self.busDcInput[3] = exhaustLayerLeft
+			self.busDcInput[4] = exhaustLayerRight
+			self.busDcInput[5] = transmissionLayer
+			self.busDcOutput[1] = engineLeftDc
+			self.busDcOutput[2] = engineRightDc
+			self.busDcOutput[3] = exhaustLeftDc
+			self.busDcOutput[4] = exhaustRightDc
+			self.busDcOutput[5] = transmissionDc
+
+			buffer.writef32(busBuffers.engineLeft, sample * 4,
+				outputLimitWithEnvelope(self.busClipEnv, engineLeftDc, 1, master, clipAmount))
+			buffer.writef32(busBuffers.engineRight, sample * 4,
+				outputLimitWithEnvelope(self.busClipEnv, engineRightDc, 2, master, clipAmount))
+			buffer.writef32(busBuffers.exhaustLeft, sample * 4,
+				outputLimitWithEnvelope(self.busClipEnv, exhaustLeftDc, 3, master, clipAmount))
+			buffer.writef32(busBuffers.exhaustRight, sample * 4,
+				outputLimitWithEnvelope(self.busClipEnv, exhaustRightDc, 4, master, clipAmount))
+			buffer.writef32(busBuffers.transmissionLeft, sample * 4,
+				outputLimitWithEnvelope(self.busClipEnv, transmissionDc, 5, master, clipAmount))
+			buffer.writef32(busBuffers.transmissionRight, sample * 4,
+				outputLimitWithEnvelope(self.busClipEnv, transmissionDc, 6, master, clipAmount))
 		else
-			leftRaw = exhaustLayerLeft + engineLayerLeft + transmissionLayer + windLeft + tyre
-			rightRaw = exhaustLayerRight + engineLayerRight + transmissionLayer + windRight + tyre * 0.98
+			local leftRaw, rightRaw
+			if p.outputBus == "engine" then
+				leftRaw, rightRaw = engineRawLeft, engineRawRight
+			elseif p.outputBus == "exhaust" then
+				leftRaw, rightRaw = exhaustLayerLeft, exhaustLayerRight
+			elseif p.outputBus == "transmission" then
+				leftRaw, rightRaw = transmissionLayer, transmissionLayer
+			else
+				leftRaw = exhaustLayerLeft + engineLayerLeft + transmissionLayer + windLeft + tyre
+				rightRaw = exhaustLayerRight + engineLayerRight + transmissionLayer + windRight + tyre * 0.98
+			end
+
+			-- Smooth the cabin/exterior transition to avoid a click when switching perspective.
+			local cabinAlpha = cabinMixTarget > self.cabinMix and cabinAttackAlpha or cabinReleaseAlpha
+			self.cabinMix += (cabinMixTarget - self.cabinMix) * cabinAlpha
+			self.cabinLp[1] += cabinCoef * (leftRaw - self.cabinLp[1])
+			self.cabinLp[2] += cabinCoef * (rightRaw - self.cabinLp[2])
+			leftRaw = leftRaw * (1 - self.cabinMix) + self.cabinLp[1] * self.cabinMix
+			rightRaw = rightRaw * (1 - self.cabinMix) + self.cabinLp[2] * self.cabinMix
+
+			local room = clamp(p.room or 0, 0, 1)
+			local roomInput = (leftRaw + rightRaw) * 0.5
+			local leftEcho = delayProcess(self.roomLeft, roomInput)
+			local rightEcho = delayProcess(self.roomRight, roomInput)
+			leftRaw += leftEcho * room * 0.28
+			rightRaw += rightEcho * room * 0.28
+			if p.tunnel then
+				local tunnelLeft = delayProcess(self.tunnelLeft, roomInput)
+				local tunnelRight = delayProcess(self.tunnelRight, roomInput)
+				leftRaw += tunnelLeft * room * 0.65
+				rightRaw += tunnelRight * room * 0.65
+			else
+				delayProcess(self.tunnelLeft, 0)
+				delayProcess(self.tunnelRight, 0)
+			end
+
+			local leftSignal = leftRaw
+			local rightSignal = rightRaw
+
+			-- Mild DC blocking: keep the low engine modes while removing buffer drift.
+			local leftDc = leftSignal - self.dcInput[1] + 0.998 * self.dcOutput[1]
+			local rightDc = rightSignal - self.dcInput[2] + 0.998 * self.dcOutput[2]
+			self.dcInput[1], self.dcInput[2] = leftSignal, rightSignal
+			self.dcOutput[1], self.dcOutput[2] = leftDc, rightDc
+
+			-- Soft, envelope-following output limiting inspired by the reference audio engine.
+			-- A fixed saturator was exaggerating sharp edges and adding more "robot" harmonics.
+			local master = p.master or 1
+			local clipAmount = clamp(p.clip or 0.15, 0, 1)
+			local leftOut = outputLimit(self, leftDc, 1, master, clipAmount)
+			local rightOut = outputLimit(self, rightDc, 2, master, clipAmount)
+
+			buffer.writef32(left, sample * 4, leftOut)
+			buffer.writef32(right, sample * 4, rightOut)
 		end
-
-		-- Smooth the cabin/exterior transition to avoid a click when switching perspective.
-		local cabinAlpha = cabinMixTarget > self.cabinMix and cabinAttackAlpha or cabinReleaseAlpha
-		self.cabinMix += (cabinMixTarget - self.cabinMix) * cabinAlpha
-		self.cabinLp[1] += cabinCoef * (leftRaw - self.cabinLp[1])
-		self.cabinLp[2] += cabinCoef * (rightRaw - self.cabinLp[2])
-		leftRaw = leftRaw * (1 - self.cabinMix) + self.cabinLp[1] * self.cabinMix
-		rightRaw = rightRaw * (1 - self.cabinMix) + self.cabinLp[2] * self.cabinMix
-
-		local room = clamp(p.room or 0, 0, 1)
-		local roomInput = (leftRaw + rightRaw) * 0.5
-		local leftEcho = delayProcess(self.roomLeft, roomInput)
-		local rightEcho = delayProcess(self.roomRight, roomInput)
-		leftRaw += leftEcho * room * 0.28
-		rightRaw += rightEcho * room * 0.28
-		if p.tunnel then
-			local tunnelLeft = delayProcess(self.tunnelLeft, roomInput)
-			local tunnelRight = delayProcess(self.tunnelRight, roomInput)
-			leftRaw += tunnelLeft * room * 0.65
-			rightRaw += tunnelRight * room * 0.65
-		else
-			delayProcess(self.tunnelLeft, 0)
-			delayProcess(self.tunnelRight, 0)
-		end
-
-		local leftSignal = leftRaw
-		local rightSignal = rightRaw
-
-		-- Mild DC blocking: keep the low engine modes while removing buffer drift.
-		local leftDc = leftSignal - self.dcInput[1] + 0.998 * self.dcOutput[1]
-		local rightDc = rightSignal - self.dcInput[2] + 0.998 * self.dcOutput[2]
-		self.dcInput[1], self.dcInput[2] = leftSignal, rightSignal
-		self.dcOutput[1], self.dcOutput[2] = leftDc, rightDc
-
-		-- Soft, envelope-following output limiting inspired by the reference audio engine.
-		-- A fixed saturator was exaggerating sharp edges and adding more "robot" harmonics.
-		local master = p.master or 1
-		local clipAmount = clamp(p.clip or 0.15, 0, 1)
-		local leftOut = outputLimit(self, leftDc, 1, master, clipAmount)
-		local rightOut = outputLimit(self, rightDc, 2, master, clipAmount)
-
-		buffer.writef32(left, sample * 4, leftOut)
-		buffer.writef32(right, sample * 4, rightOut)
 	end
 
+	if renderBuses then
+		return busBuffers
+	end
 	return left, right
+end
+
+function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart, alphaEnd)
+	return renderBlock(self, state, frameCount, previousState, alphaStart, alphaEnd, false)
+end
+
+function SoundSynthesis:RenderBusesBlock(state, frameCount, previousState, alphaStart, alphaEnd)
+	return renderBlock(self, state, frameCount, previousState, alphaStart, alphaEnd, true)
 end
 
 function SoundSynthesis:CommitState(state)
