@@ -225,8 +225,8 @@ end
 -- Render the expensive engine DSP once, then fan its three spatial buses out to
 -- their own AudioStreamWriters. All outputs must share the same synthesizer.
 function AudioOutput.WriteBusesForDelta(outputs, state, dt)
-	assert(type(outputs) == "table" and #outputs == 3,
-		"WriteBusesForDelta expects engine, exhaust and transmission outputs")
+	assert(type(outputs) == "table" and #outputs == 2,
+		"WriteBusesForDelta expects engine and exhaust outputs")
 	assert(type(state) == "table", "WriteBusesForDelta expects engine state")
 
 	local synth = outputs[1].synth
