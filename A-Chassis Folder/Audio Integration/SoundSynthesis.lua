@@ -1378,7 +1378,8 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local rearEngineFeedRight = engineRawRight * rearEngineFeedGain
 		local exhaustRawLeft = exhaustLayerLeft * exhaustBusOutputGain * highRpmLevelTrim
 			+ rearEngineFeedLeft
-		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain * highRpmLevelTrim			+ rearEngineFeedRight
+		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain * highRpmLevelTrim
+			+ rearEngineFeedRight
 
 		if renderBuses then
 			-- Synthesize all three physical buses in one pass through the expensive DSP.
