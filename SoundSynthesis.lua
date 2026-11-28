@@ -330,6 +330,8 @@ function SoundSynthesis.new(params, sampleRate)
 		tyrePhase = 0,
 		cabinLp = {0, 0},
 		cabinMix = clamp(params.cabinMix or (0.35 * clamp(params.cabin or 0, 0, 1)), 0, 0.95),
+		engineBusMix = params.engineSoundEnabled == false and 0 or 1,
+		exhaustBusMix = params.exhaustSoundEnabled == false and 0 or 1,
 		roomLeft = makeDelay(sampleRate * 0.031, 0.36, 6500, sampleRate),
 		roomRight = makeDelay(sampleRate * 0.043, 0.31, 6200, sampleRate),
 		tunnelLeft = makeDelay(sampleRate * 0.084, 0.68, 3800, sampleRate),
@@ -523,6 +525,9 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 	local cabinMixTarget = clamp(p.cabinMix ~= nil and p.cabinMix or (0.35 * cabinAmount), 0, 0.95)
 	local cabinAttackAlpha = 1 - math.exp(-1 / (0.045 * sampleRate))
 	local cabinReleaseAlpha = 1 - math.exp(-1 / (0.075 * sampleRate))
+	local engineBusTarget = p.engineSoundEnabled == false and 0 or 1
+	local exhaustBusTarget = p.exhaustSoundEnabled == false and 0 or 1
+	local busFadeAlpha = 1 - math.exp(-1 / (0.018 * sampleRate))
 	local reportedThrottle = type(state.throttle) == "number" and clamp(state.throttle, 0, 1) or nil
 
 	for sample = 0, frameCount - 1 do
@@ -1197,13 +1202,14 @@ function SoundSynthesis:RenderBlock(state, frameCount, previousState, alphaStart
 			+ (headerLeft + headerRight) * 0.02 + gearTone * 0.90
 			+ ersTone + boostWhine + superGulp + bov
 		local auxiliaryMix = 0.35 + 0.65 * mic
-		local engineSoundEnabled = p.engineSoundEnabled ~= false
-		local exhaustSoundEnabled = p.exhaustSoundEnabled ~= false
-		local engineLayer = engineSoundEnabled and (engineAux * auxiliaryMix + bodyOut) or 0
+		-- Fade the independent buses rather than hard-gating the waveform.
+		self.engineBusMix += (engineBusTarget - self.engineBusMix) * busFadeAlpha
+		self.exhaustBusMix += (exhaustBusTarget - self.exhaustBusMix) * busFadeAlpha
+		local engineLayer = (engineAux * auxiliaryMix + bodyOut) * self.engineBusMix
 		-- Afterfire belongs to the exhaust channel, so each bus can be auditioned alone.
 		local exhaustPop = pop * auxiliaryMix
-		local exhaustLayerLeft = exhaustSoundEnabled and (exhaustLeft + exhaustPop) or 0
-		local exhaustLayerRight = exhaustSoundEnabled and (exhaustRight + exhaustPop) or 0
+		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
+		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
 		local leftRaw = exhaustLayerLeft + engineLayer + windLeft + tyre
 		local rightRaw = exhaustLayerRight + engineLayer + windRight + tyre * 0.98
 
