@@ -10,6 +10,7 @@ local interface = modules.Parent
 local EngineConfig = require(modules:WaitForChild("EngineConfig"))
 local SoundSynthesis = require(modules:WaitForChild("SoundSynthesis"))
 local AudioOutput = require(modules:WaitForChild("AudioOutput"))
+local LFATuningUI = require(modules:WaitForChild("LFATuningUI"))
 local preset = require(modules:WaitForChild("LFAEnginePreset"))
 
 local TAU = math.pi * 2
@@ -100,6 +101,7 @@ params.transmissionSoundEnabled = false
 params.engineBusOutputGain = 1.45
 params.exhaustBusOutputGain = 0.92
 params.rearEngineFeedGain = 0.80
+LFATuningUI.Prepare(params)
 
 local camera = workspace.CurrentCamera
 while not camera do
@@ -113,6 +115,7 @@ local heartbeatConnection: RBXScriptConnection? = nil
 local carDestroyConnection: RBXScriptConnection? = nil
 local interfaceAncestryConnection: RBXScriptConnection? = nil
 local scriptDestroyingConnection: RBXScriptConnection? = nil
+local tunerCleanup = nil
 local stopped = false
 
 local function cleanup()
@@ -125,6 +128,10 @@ local function cleanup()
 	if carDestroyConnection then carDestroyConnection:Disconnect() end
 	if interfaceAncestryConnection then interfaceAncestryConnection:Disconnect() end
 	if scriptDestroyingConnection then scriptDestroyingConnection:Disconnect() end
+	if tunerCleanup then
+		pcall(tunerCleanup)
+		tunerCleanup = nil
+	end
 
 	for index = #outputs, 1, -1 do
 		pcall(function()
@@ -170,6 +177,18 @@ if not setupOk then
 	cleanup()
 	warn("[LFA Audio] Could not start procedural audio: " .. tostring(setupError))
 	return
+end
+
+-- The tuner edits the same params table held by SoundSynthesis, so every slider
+-- and RPM graph applies to the next rendered audio block without restarting DSP.
+local player = game:GetService("Players").LocalPlayer
+local tunerOk, tunerResult = pcall(function()
+	return LFATuningUI.Start(player:WaitForChild("PlayerGui"), params, preset.redline)
+end)
+if tunerOk then
+	tunerCleanup = tunerResult
+else
+	warn("[LFA Audio] Live tuner UI could not start: " .. tostring(tunerResult))
 end
 
 -- Silence legacy sounds on the engine, exhaust and optional transmission parts
@@ -256,3 +275,4 @@ end)
 scriptDestroyingConnection = script.Destroying:Connect(cleanup)
 
 print("[LFA Audio] Procedural LFA V10 engine and exhaust emitters are ready (gearbox audio disabled).")
+print("[LFA Audio] Live tuner ready: open the LFA Audio Tuner panel or press F7.")
