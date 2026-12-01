@@ -1,11 +1,11 @@
--- LFATuningUI.lua
--- In-game, client-side live audio tuner for the LFA procedural sound system.
+-- TuningUIController.lua
+-- In-game, client-side live audio tuner for the Vehicle procedural sound system.
 -- The controls write directly into the SoundSynthesis parameter table.
 
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 
-local LFATuningUI = {}
+local TuningUIController = {}
 
 local COLORS = {
 	background = Color3.fromRGB(15, 18, 24),
@@ -107,7 +107,7 @@ local CURVES = {
 	scream = {
 		key = "engineScreamCurve",
 		label = "SCREAM AMOUNT",
-		description = "Shapes how strongly the real V10 firing-order scream comes through over the rev range.",
+		description = "Shapes how strongly the engine firing-order scream comes through over the rev range.",
 		min = 0.00,
 		max = 2.00,
 		unit = "x",
@@ -166,7 +166,7 @@ local SLIDER_GROUPS = {
 	tone = {
 		{key = "engineRawness", label = "Engine rawness / bite", min = 0, max = 2, step = 0.01, note = "Amount of header texture, engine presence and sharp firing detail."},
 		{key = "exhaustRaw", label = "Exhaust rawness / edge", min = 0, max = 2, step = 0.01, note = "Adds more attack and edge to the actual exhaust pulse."},
-		{key = "engineScream", label = "V10 scream strength", min = 0, max = 0.35, step = 0.005, note = "Base gain of the RPM-tracking firing-order scream. Use its graph for RPM shaping."},
+		{key = "engineScream", label = "Engine scream strength", min = 0, max = 0.35, step = 0.005, note = "Base gain of the RPM-tracking firing-order scream. Use its graph for RPM shaping."},
 		{key = "intakeResonance", label = "Intake resonance", min = 0, max = 1.5, step = 0.01, note = "Strength of the moving intake formant."},
 		{key = "exhaustDetail", label = "Exhaust upper detail", min = 0, max = 2, step = 0.01, note = "Level of the exhaust's own upper harmonic band. Use its graph for RPM shaping."},
 		{key = "body", label = "Engine body resonance", min = 0, max = 5, step = 0.01, note = "Low / mid engine-bay body resonance."},
@@ -184,13 +184,28 @@ local function clonePoints(points)
 	return result
 end
 
-function LFATuningUI.Prepare(params)
+local activeDefaults = table.clone(DEFAULTS)
+local activeCurveDefaults = {}
+
+function TuningUIController.Prepare(params, profile)
+	local tuning = profile and profile.tuning or {}
+	activeDefaults = table.clone(DEFAULTS)
+	for key, value in pairs(tuning.defaults or {}) do
+		activeDefaults[key] = value
+	end
+
+	activeCurveDefaults = {}
 	for _, curve in pairs(CURVES) do
+		local configured = tuning.curves and tuning.curves[curve.key]
+		activeCurveDefaults[curve.key] = type(configured) == "table"
+			and clonePoints(configured)
+			or clonePoints(curve.points)
 		if type(params[curve.key]) ~= "table" then
-			params[curve.key] = clonePoints(curve.points)
+			params[curve.key] = clonePoints(activeCurveDefaults[curve.key])
 		end
 	end
-	for key, value in pairs(DEFAULTS) do
+
+	for key, value in pairs(activeDefaults) do
 		if params[key] == nil then
 			params[key] = value
 		end
@@ -239,11 +254,12 @@ local function formatValue(value, step)
 	return string.format("%.2f", value)
 end
 
-function LFATuningUI.Start(playerGui, params, redline)
-	LFATuningUI.Prepare(params)
+function TuningUIController.Start(playerGui, params, redline, profile)
+	TuningUIController.Prepare(params, profile)
+	local displayName = (profile and (profile.displayName or profile.id)) or "Vehicle"
 
 	local screenGui = create("ScreenGui", playerGui, {
-		Name = "LFALiveAudioTuner",
+		Name = "VehicleAudioTuner",
 		ResetOnSpawn = false,
 		DisplayOrder = 30,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -275,7 +291,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 	})
 	addCorner(header, 12)
 
-	makeLabel(header, "LFA LIVE AUDIO TUNER", UDim2.fromOffset(20, 7), UDim2.fromOffset(420, 25), COLORS.text, 18, Enum.Font.GothamBold)
+	makeLabel(header, string.upper(displayName .. " AUDIO TUNER"), UDim2.fromOffset(20, 7), UDim2.fromOffset(420, 25), COLORS.text, 18, Enum.Font.GothamBold)
 	makeLabel(header, "Changes affect the running sound immediately", UDim2.fromOffset(21, 31), UDim2.fromOffset(420, 18), COLORS.muted, 11)
 
 	local closeButton = create("TextButton", header, {
@@ -346,7 +362,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 		Size = UDim2.fromOffset(170, 36),
 		BackgroundColor3 = COLORS.panel,
 		BorderSizePixel = 0,
-		Text = "LFA AUDIO TUNER  [F7]",
+		Text = string.upper(displayName .. " AUDIO TUNER [F7]"),
 		TextColor3 = COLORS.text,
 		TextSize = 11,
 		Font = Enum.Font.GothamBold,
@@ -387,12 +403,12 @@ function LFATuningUI.Start(playerGui, params, redline)
 
 	local function cloneDefaultCurves()
 		for _, curve in pairs(CURVES) do
-			params[curve.key] = clonePoints(curve.points)
+			params[curve.key] = clonePoints(activeCurveDefaults[curve.key] or curve.points)
 		end
 	end
 
 	local function resetAll()
-		for key, value in pairs(DEFAULTS) do
+		for key, value in pairs(activeDefaults) do
 			params[key] = value
 		end
 		cloneDefaultCurves()
@@ -404,8 +420,8 @@ function LFATuningUI.Start(playerGui, params, redline)
 	local function getCurvePoints(curveId)
 		local curve = CURVES[curveId]
 		local points = params[curve.key]
-		if type(points) ~= "table" or #points ~= #curve.points then
-			points = clonePoints(curve.points)
+		if type(points) ~= "table" or #points ~= #(activeCurveDefaults[curve.key] or curve.points) then
+			points = clonePoints(activeCurveDefaults[curve.key] or curve.points)
 			params[curve.key] = points
 		end
 		return points
@@ -786,10 +802,10 @@ function LFATuningUI.Start(playerGui, params, redline)
 			button.Activated:Connect(callback)
 		end
 
-		presetButton("LFA BASELINE  /  RESET", 60, function()
+		presetButton("PROFILE BASELINE  /  RESET", 60, function()
 			resetAll()
 		end)
-		presetButton("HIGH-RPM V10 SCREAM", 112, function()
+		presetButton("HIGH-RPM ENGINE SCREAM", 112, function()
 			params.engineScream = 0.22
 			params.engineRawness = 1.35
 			params.enginePitchCurve[4].y = 1.22
@@ -812,7 +828,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 		end)
 
 		makeLabel(page, "EXPORT / KEEP YOUR TUNE", UDim2.fromOffset(4, 232), UDim2.fromOffset(260, 22), COLORS.muted, 11, Enum.Font.GothamBold)
-		makeLabel(page, "EXPORT prints Lua assignments in the Studio Output window. Copy them into your preset to keep the values after restarting.", UDim2.fromOffset(4, 258), UDim2.new(1, -8, 0, 42), COLORS.text, 11)
+		makeLabel(page, "EXPORT prints replacement defaults and curves for VehicleAudioConfig. Copy them under the tuning table to keep the values after restarting.", UDim2.fromOffset(4, 258), UDim2.new(1, -8, 0, 42), COLORS.text, 11)
 		makeLabel(page, "Runtime edits are local to this play session; they are not saved to Roblox DataStores or the place file.", UDim2.fromOffset(4, 306), UDim2.new(1, -8, 0, 36), COLORS.muted, 10)
 	end
 
@@ -858,20 +874,25 @@ function LFATuningUI.Start(playerGui, params, redline)
 
 	local function exportPreset()
 		local lines = {
-			"-- LFA live tuner export. Paste these into LFAAudio after BuildWorkletParams().",
+			"-- Tuning export for " .. displayName .. ".",
+			"-- Replace the defaults and curves tables inside tuning in VehicleAudioConfig.",
+			"defaults = {",
 		}
 		local scalarKeys = {}
-		for key in pairs(DEFAULTS) do table.insert(scalarKeys, key) end
+		for key in pairs(activeDefaults) do table.insert(scalarKeys, key) end
 		table.sort(scalarKeys)
 		for _, key in ipairs(scalarKeys) do
-			table.insert(lines, string.format("params.%s = %.5f", key, tonumber(params[key]) or 0))
+			table.insert(lines, string.format("\t%s = %.5f,", key, tonumber(params[key]) or 0))
 		end
+		table.insert(lines, "},")
+		table.insert(lines, "curves = {")
 		local curveKeys = {"enginePitch", "exhaustPitch", "engineLevel", "exhaustLevel", "rearFeed", "scream", "exhaustDetail"}
 		for _, id in ipairs(curveKeys) do
 			local curve = CURVES[id]
-			table.insert(lines, "params." .. curve.key .. " = " .. serialiseCurve(params[curve.key]))
+			table.insert(lines, string.format("\t%s = %s,", curve.key, serialiseCurve(params[curve.key])))
 		end
-		print("[LFA Tuner] Exported live tuning values:\n" .. table.concat(lines, "\n"))
+		table.insert(lines, "},")
+		print("[VehicleAudio Tuner] Exported configuration values for " .. displayName .. ":\n" .. table.concat(lines, "\n"))
 		setTab("presets")
 	end
 
@@ -922,13 +943,25 @@ function LFATuningUI.Start(playerGui, params, redline)
 
 	setTab("curves")
 	setOpen(true)
-	RunService.RenderStepped:Wait()
-	updateGraph()
 
+	-- Return cleanup immediately instead of yielding here. If the optional
+	-- LocalScript is disabled, its owner can always unregister this UI cleanly.
 	local destroyed = false
+	local initialUpdateConnection
+	initialUpdateConnection = RunService.RenderStepped:Connect(function()
+		if initialUpdateConnection then
+			initialUpdateConnection:Disconnect()
+			initialUpdateConnection = nil
+		end
+		if not destroyed then
+			updateGraph()
+		end
+	end)
+
 	return function()
 		if destroyed then return end
 		destroyed = true
+		if initialUpdateConnection then initialUpdateConnection:Disconnect() end
 		if inputChangedConnection then inputChangedConnection:Disconnect() end
 		if inputEndedConnection then inputEndedConnection:Disconnect() end
 		if inputBeganConnection then inputBeganConnection:Disconnect() end
@@ -936,4 +969,4 @@ function LFATuningUI.Start(playerGui, params, redline)
 	end
 end
 
-return LFATuningUI
+return TuningUIController
