@@ -16,6 +16,7 @@ Create a Folder there named **Audio Integration**. Then create these six **Modul
 - `EngineConfig.lua` → ModuleScript named `EngineConfig`
 - `SoundSynthesis.lua` → ModuleScript named `SoundSynthesis`
 - `AudioOutput.lua` → ModuleScript named `AudioOutput`
+- `LFATuningUI.lua` → ModuleScript named `LFATuningUI`
 
 Also create one **LocalScript** in that same folder named `LFAAudio`, and paste in the contents of `LFAAudio.client.lua`. The `.client.lua` suffix is just the repository's filename convention; in Studio it must be a LocalScript.
 
@@ -35,7 +36,16 @@ Keep the following original chassis scripts unchanged:
 
 The adapter reads A-Chassis RPM, throttle, gear, clutch, torque, boost and velocity values. It does **not** run `EngineSimulation` or change the chassis physics. The first fixed sound profile is the existing **Lexus LFA (4.8 V10)** profile: naturally aspirated V10, 72-degree bank angle, even crank, 9,000 RPM sound redline and six-speed sequential gearbox. The LFA audio profile is independent from the checked-in generic A-Chassis tune; the vehicle's physics tune may still need a separate LFA-specific setup.
 
-No audio UI is added. Existing `Sound` objects below the three named source parts are muted locally only after all procedural emitters start successfully, and their previous volumes are restored when the interface is removed.
+The **LFA Live Audio Tuner** opens when the adapter starts; press **F7** to hide/show it. It edits the active synthesis parameters immediately, without restarting the audio writers.
+
+### Live tuner controls
+
+- **RPM curves:** draggable vertical points for engine scream/intake pitch, exhaust pipe pitch, engine-to-rear-exhaust blend, V10 scream amount, and exhaust upper detail. RPM positions are fixed; move points up/down to shape the response.
+- **Mix / routing:** independent engine and exhaust output levels, engine-to-rear send amount, master level, and engine/exhaust pulse sync.
+- **Tone / rawness:** engine bite, exhaust edge, scream strength, intake resonance, exhaust upper detail, engine body, muffler amount, chamber resonance, and limiter.
+- **Presets / export:** reset to the LFA baseline, try two starting profiles, or print the current parameter assignments and RPM curves to Studio Output.
+
+Tuner changes are local to the current Studio play session. Use **EXPORT** and copy the printed assignments into your local preset/config to keep them after restarting. Existing legacy `Sound` objects below the engine, exhaust and transmission parts are muted locally only after the procedural emitters start successfully, and their previous volumes are restored when the interface is removed.
 
 ## Important Roblox limitation
 
@@ -48,6 +58,8 @@ The adapter uses **one synthesis instance** to calculate the engine and exhaust 
 1. Start a local Play test in Studio and sit in the LFA's driver seat.
 2. Open **View > Output** and look for `[LFA Audio] Procedural LFA V10 engine and exhaust emitters are ready (gearbox audio disabled).`
 3. If startup fails, check the first `[LFA Audio]` warning in Output. The adapter checks for the `Body.Engine` and `Body.Exhaust` BaseParts. `Body.Transmission` is optional.
-4. Test idle, free revving, acceleration and moving away from the car to check the engine and exhaust source positions. Gearbox sound is intentionally silent in this revision.
+4. Use the RPM CURVES page to tune the engine and exhaust pitch separately. Drag the high-RPM points upward for more pitch rise, or lower them for a flatter sound.
+5. Use MIX / ROUTING to set how much of the engine voice is heard from behind the car. The ENGINE TO REAR graph controls when that blend rises with RPM; the slider controls its overall maximum.
+6. Test idle, free revving, acceleration and moving away from the car. Gearbox sound is intentionally silent in this revision.
 
 This has not yet been executed in Roblox Studio. Test it locally before using or merging the integration.
