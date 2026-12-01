@@ -75,7 +75,8 @@ local function formatValue(value, unit)
 	return string.format("%.2f%s", value, unit or "")
 end
 
-function AudioTuningUI.Start(player, settings, configModule, onChanged)
+function AudioTuningUI.Start(player, settings, configModule, onChanged, redline)
+	redline = math.max(1000, tonumber(redline) or 9000)
 	local playerGui = player:WaitForChild("PlayerGui")
 	local screenGui = make("ScreenGui", playerGui, {
 		Name = "LFAAudioTuning",
@@ -327,7 +328,7 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 					xAxisLabels[index].Position = UDim2.new(
 						math.clamp(point.rpm, 0, 1), -18, 0, 0
 					)
-					xAxisLabels[index].Text = string.format("%.0f%%", point.rpm * 100)
+					xAxisLabels[index].Text = string.format("%.0f", point.rpm * redline)
 					pointPositions[index] = Vector2.new(x, y)
 				end
 			end
@@ -350,9 +351,9 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 			activeDefinition = definition
 			curveTitle.Text = definition.label
 			curveHelp.Text = string.format(
-				"Scale %.2f%s to %.2f%s  •  X = RPM %% of redline",
+				"Scale %.2f%s to %.2f%s  •  X = RPM (0–%.0f)",
 				definition.min, definition.unit,
-				definition.max, definition.unit
+				definition.max, definition.unit, redline
 			)
 			for _, entry in ipairs(selectorButtons) do
 				entry.button.BackgroundColor3 = entry.definition == definition
