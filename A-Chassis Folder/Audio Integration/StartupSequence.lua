@@ -32,7 +32,6 @@ function StartupSequence.new(config, idleRpm, sampleRate)
 		idleRpm = idleRpm,
 		sampleRate = sampleRate,
 		initialized = false,
-		previousRunning = false,
 		seenCrank = false,
 		stage = "idle",
 		elapsed = 0,
@@ -57,7 +56,6 @@ function StartupSequence:ProcessSample(state, physicalRpm)
 	-- that is already running. A real starter/Starting edge arms the sequence.
 	if not self.initialized then
 		self.initialized = true
-		self.previousRunning = running
 		self.stage = running and "running" or "idle"
 	end
 
@@ -134,8 +132,6 @@ function StartupSequence:ProcessSample(state, physicalRpm)
 		self.blend = 0
 		self.seenCrank = false
 	end
-
-	self.previousRunning = running
 
 	local blend = clamp(self.blend, 0, 1)
 	if blend <= 0 then
