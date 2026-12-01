@@ -5,7 +5,6 @@ local Players = game:GetService("Players")
 local modules = script.Parent
 
 local VehicleAudioState = require(modules:WaitForChild("VehicleAudioState"))
-local TuningUIController = require(modules:WaitForChild("TuningUIController"))
 
 local params, profile, redline = VehicleAudioState.WaitForRuntime()
 if not params or not script.Enabled then
@@ -17,6 +16,8 @@ if tuning.uiEnabled == false then
 	return
 end
 
+-- Only load the controller when the profile actually requests a tuner.
+local TuningUIController = require(modules:WaitForChild("TuningUIController"))
 local player = Players.LocalPlayer
 if not player then
 	return
