@@ -153,7 +153,7 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 		onChanged()
 	end
 
-	UserInputService.InputChanged:Connect(function(input)
+	local inputChangedConnection = UserInputService.InputChanged:Connect(function(input)
 		if not activeDrag then
 			return
 		end
@@ -163,7 +163,7 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 		end
 	end)
 
-	UserInputService.InputEnded:Connect(function(input)
+	local inputEndedConnection = UserInputService.InputEnded:Connect(function(input)
 		if activeDrag and (
 			input.UserInputType == Enum.UserInputType.MouseButton1
 			or input.UserInputType == Enum.UserInputType.Touch
@@ -247,9 +247,12 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 			Size = UDim2.new(1, -55, 0, 18),
 			BackgroundTransparency = 1,
 		})
-		for index = 0, 4 do
-			label(xAxis, tostring(index * 25) .. "%",
-				9, UDim2.new(index / 4, -18, 0, 0), UDim2.fromOffset(36, 16), COLORS.muted)
+		local xAxisLabels = {}
+		for index = 1, 5 do
+			local axisLabel = label(xAxis, "",
+				9, UDim2.fromOffset(0, 0), UDim2.fromOffset(36, 16), COLORS.muted)
+			axisLabel.TextXAlignment = Enum.TextXAlignment.Center
+			table.insert(xAxisLabels, axisLabel)
 		end
 		label(card, "RPM →", 9,
 			UDim2.new(1, -58, 1, -30), UDim2.fromOffset(48, 16), COLORS.muted)
@@ -321,6 +324,10 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 					pointButtons[index].Position = UDim2.fromOffset(x, y)
 					valueLabels[index].Position = UDim2.fromOffset(x - 26, y - 25)
 					valueLabels[index].Text = formatValue(point.value, activeDefinition.unit)
+					xAxisLabels[index].Position = UDim2.new(
+						math.clamp(point.rpm, 0, 1), -18, 0, 0
+					)
+					xAxisLabels[index].Text = string.format("%.0f%%", point.rpm * 100)
 					pointPositions[index] = Vector2.new(x, y)
 				end
 			end
@@ -603,6 +610,8 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 
 	return function()
 		activeDrag = nil
+		inputChangedConnection:Disconnect()
+		inputEndedConnection:Disconnect()
 		keyboardConnection:Disconnect()
 		screenGui:Destroy()
 	end
