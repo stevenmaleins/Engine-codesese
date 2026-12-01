@@ -136,7 +136,7 @@ function AudioTuningConfig.Apply(params, settings)
 end
 
 function AudioTuningConfig.ToLua(settings)
-	local lines = { "return {" }
+	local lines = { "AudioTuningConfig.Defaults = {" }
 	for _, key in ipairs(scalarKeys) do
 		table.insert(lines, string.format("\t%s = %.4f,", key, settings[key]))
 	end
