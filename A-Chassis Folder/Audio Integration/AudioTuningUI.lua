@@ -494,7 +494,7 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged, redline)
 
 	local enginePage = makePage("ENGINE")
 	createCurveEditor(enginePage, {
-		{ key = "enginePitchCurve", label = "Engine pitch", shortName = "PITCH",
+		{ key = "enginePitchCurve", label = "Engine scream / formant pitch", shortName = "PITCH",
 			min = 0.75, max = 1.60, unit = "x" },
 		{ key = "engineRawnessCurve", label = "Engine rawness", shortName = "RAWNESS",
 			min = 0.00, max = 2.00, unit = "x" },
@@ -510,7 +510,7 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged, redline)
 
 	local exhaustPage = makePage("EXHAUST")
 	createCurveEditor(exhaustPage, {
-		{ key = "exhaustPitchCurve", label = "Exhaust pitch", shortName = "PITCH",
+		{ key = "exhaustPitchCurve", label = "Exhaust pipe resonance pitch", shortName = "PITCH",
 			min = 0.75, max = 1.60, unit = "x" },
 		{ key = "exhaustRawnessCurve", label = "Exhaust rawness", shortName = "RAWNESS",
 			min = 0.00, max = 2.00, unit = "x" },
