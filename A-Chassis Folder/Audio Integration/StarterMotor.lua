@@ -101,6 +101,15 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 	end
 	self.wasEngaged = engaged
 
+	-- The starter normally stays silent for the entire drive. Skip all per-sample
+	-- envelope and oscillator work once both the motor and engagement transient
+	-- have fully faded out.
+	if not engaged and self.envelope < 0.00001 and self.engagementEnvelope < 0.00001 then
+		self.motorRpm = 0
+		self.compressionEnvelope = 0
+		return 0
+	end
+
 	local targetEnvelope = engaged and 1 or 0
 	local envelopeSeconds
 	if engaged then
