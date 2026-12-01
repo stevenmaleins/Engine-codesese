@@ -59,6 +59,7 @@ function StarterMotor.new(config, firing, cycle, sampleRate)
 		config = config,
 		sampleRate = sampleRate,
 		cycle = cycle,
+		compressionOrder = math.max(0.5, numberOr(config.cylinders, 4) * 0.5),
 		eventAngles = buildEventAngles(firing, cycle, numberOr(config.cylinders, 4)),
 		eventIndex = 1,
 		crankPhase = 0,
@@ -197,8 +198,8 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 
 	local crankRadians = self.crankPhase * PI / 180
 	local compressionTone = compressionPulse * (
-		math.sin(crankRadians * 5 + 0.30) * 0.65
-		+ math.sin(crankRadians * 10 + 0.90) * 0.25
+		math.sin(crankRadians * self.compressionOrder + 0.30) * 0.65
+		+ math.sin(crankRadians * self.compressionOrder * 2 + 0.90) * 0.25
 	)
 
 	local clickTone = self.engagementEnvelope * (
