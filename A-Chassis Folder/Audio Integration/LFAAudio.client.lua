@@ -184,9 +184,16 @@ if not setupOk then
 end
 
 local player = game:GetService("Players").LocalPlayer
-tuningUiCleanup = AudioTuningUI.Start(player, tuningSettings, AudioTuningConfig, function()
-	AudioTuningConfig.Apply(params, tuningSettings)
+local uiOk, uiResult = pcall(function()
+	return AudioTuningUI.Start(player, tuningSettings, AudioTuningConfig, function()
+		AudioTuningConfig.Apply(params, tuningSettings)
+	end)
 end)
+if uiOk then
+	tuningUiCleanup = uiResult
+else
+	warn("[LFA Audio] Live tuning panel could not start: " .. tostring(uiResult))
+end
 
 -- Silence legacy sounds on the engine, exhaust and optional transmission parts
 -- only after both procedural emitters are ready. Restore volumes on cleanup.
