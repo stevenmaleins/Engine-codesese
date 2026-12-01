@@ -73,6 +73,6 @@ The graph's X-axis is RPM as a percentage of the configured redline. Drag each p
 
 ### Keeping your tuned values
 
-The panel changes are local to the current Play session and are not automatically saved between Studio runs or replicated as a shared multiplayer setting. Click **PRINT CONFIG** to print the current Lua table in Studio's Output window. Copy that table into `AudioTuningConfig.lua`, replacing the contents of `AudioTuningConfig.Defaults`, to use the same tuning on the next run.
+The panel changes are local to the current Play session and are not automatically saved between Studio runs or replicated as a shared multiplayer setting. Click **PRINT CONFIG** to print the current Lua table in Studio's Output window. Replace the existing `AudioTuningConfig.Defaults = { ... }` block in `AudioTuningConfig.lua` with the printed block to use the same tuning on the next run.
 
 The panel only changes procedural sound parameters. It does not modify A-Chassis physics, gear ratios, torque, handling or the car's tune module.
