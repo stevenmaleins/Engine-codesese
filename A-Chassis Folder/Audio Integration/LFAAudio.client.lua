@@ -10,6 +10,8 @@ local interface = modules.Parent
 local EngineConfig = require(modules:WaitForChild("EngineConfig"))
 local SoundSynthesis = require(modules:WaitForChild("SoundSynthesis"))
 local AudioOutput = require(modules:WaitForChild("AudioOutput"))
+local AudioTuningConfig = require(modules:WaitForChild("AudioTuningConfig"))
+local AudioTuningUI = require(modules:WaitForChild("AudioTuningUI"))
 local preset = require(modules:WaitForChild("LFAEnginePreset"))
 
 local TAU = math.pi * 2
@@ -99,7 +101,11 @@ params.exhaustSoundEnabled = true
 params.transmissionSoundEnabled = false
 params.engineBusOutputGain = 1.45
 params.exhaustBusOutputGain = 0.92
-params.rearEngineFeedGain = 0.80
+
+-- The tuning panel edits this table in place. SoundSynthesis keeps the same
+-- params reference, so changes take effect during the current audio session.
+local tuningSettings = AudioTuningConfig.Create()
+AudioTuningConfig.Apply(params, tuningSettings)
 
 local camera = workspace.CurrentCamera
 while not camera do
@@ -113,6 +119,7 @@ local heartbeatConnection: RBXScriptConnection? = nil
 local carDestroyConnection: RBXScriptConnection? = nil
 local interfaceAncestryConnection: RBXScriptConnection? = nil
 local scriptDestroyingConnection: RBXScriptConnection? = nil
+local tuningUiCleanup = nil
 local stopped = false
 
 local function cleanup()
@@ -125,6 +132,10 @@ local function cleanup()
 	if carDestroyConnection then carDestroyConnection:Disconnect() end
 	if interfaceAncestryConnection then interfaceAncestryConnection:Disconnect() end
 	if scriptDestroyingConnection then scriptDestroyingConnection:Disconnect() end
+	if tuningUiCleanup then
+		tuningUiCleanup()
+		tuningUiCleanup = nil
+	end
 
 	for index = #outputs, 1, -1 do
 		pcall(function()
@@ -171,6 +182,11 @@ if not setupOk then
 	warn("[LFA Audio] Could not start procedural audio: " .. tostring(setupError))
 	return
 end
+
+local player = game:GetService("Players").LocalPlayer
+tuningUiCleanup = AudioTuningUI.Start(player, tuningSettings, AudioTuningConfig, function()
+	AudioTuningConfig.Apply(params, tuningSettings)
+end)
 
 -- Silence legacy sounds on the engine, exhaust and optional transmission parts
 -- only after both procedural emitters are ready. Restore volumes on cleanup.
