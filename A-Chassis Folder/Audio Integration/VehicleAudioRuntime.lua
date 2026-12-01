@@ -179,6 +179,12 @@ if starterConfig.enabled == nil then
 end
 params.starter = starterConfig
 
+-- Startup flare/settling behavior is independently configured per vehicle.
+params.startup = table.clone(profile.startup or {})
+if params.startup.enabled == nil then
+	params.startup.enabled = false
+end
+
 params.engineSoundEnabled = features.engine ~= false
 params.exhaustSoundEnabled = features.exhaust ~= false
 if features.gearbox == true then
@@ -350,6 +356,7 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 		shifting = false,
 		running = running,
 		starter = starterEngaged,
+		starting = starting,
 	}
 
 	for _, output in ipairs(outputs) do
