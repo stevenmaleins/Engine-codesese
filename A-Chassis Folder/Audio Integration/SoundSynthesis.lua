@@ -855,13 +855,17 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			end
 
 			-- A low-order pressure contribution supplies engine-body weight; this is
-			-- driven by cylinder pressure, not a constant bass oscillator.
-			if cylinderPhase < 180 then
-				pressureRumble += self.p0[index] * pressureProfile(cylinderPhase)
-			end
-			if cylinderPhase >= 540 then
-				pressureRumble += 0.3 * mechanicalLoad
-					* pressureProfile(720 - cylinderPhase)
+			-- driven by the running engine's cylinder pressure, not a constant bass
+			-- oscillator. With the engine off the pre-ignition baseline stays quiet;
+			-- cranking texture comes from StarterMotor rather than false combustion.
+			if state.running == true then
+				if cylinderPhase < 180 then
+					pressureRumble += self.p0[index] * pressureProfile(cylinderPhase)
+				end
+				if cylinderPhase >= 540 then
+					pressureRumble += 0.3 * mechanicalLoad
+						* pressureProfile(720 - cylinderPhase)
+				end
 			end
 
 			-- Intake resonance follows cylinder phase and engine speed. The filter
