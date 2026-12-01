@@ -207,13 +207,15 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 		+ math.sin(self.clickPhaseB) * 0.30
 	)
 
-	local output =
+	local motorOutput =
 		motorTone * numberOr(config.motorWhineGain, 0.22) * loadDip
 		+ gearTone * numberOr(config.gearMeshGain, 0.075)
 		+ compressionTone * numberOr(config.crankPulseGain, 0.13)
-		+ clickTone * numberOr(config.engagementClickGain, 0.025)
 
-	return output * self.envelope * numberOr(config.outputGain, 0.90)
+	-- The solenoid engagement transient is not attenuated by the slower motor
+	-- spin-up envelope, so it remains a short, distinct click at the start.
+	local clickOutput = clickTone * numberOr(config.engagementClickGain, 0.025)
+	return (motorOutput * self.envelope + clickOutput) * numberOr(config.outputGain, 0.90)
 end
 
 return StarterMotor
