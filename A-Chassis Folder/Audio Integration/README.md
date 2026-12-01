@@ -45,7 +45,7 @@ The **LFA Live Audio Tuner** opens when the adapter starts; press **F7** to hide
 - **Tone / rawness:** engine bite, exhaust edge, scream strength, intake resonance, exhaust upper detail, engine body, muffler amount, chamber resonance, and limiter.
 - **Presets / export:** reset to the LFA baseline, try two starting profiles, or print the current parameter assignments and RPM curves to Studio Output.
 
-Tuner changes are local to the current Studio play session. Use **EXPORT** and copy the printed assignments into your local preset/config to keep them after restarting. Existing legacy `Sound` objects below the engine, exhaust and transmission parts are muted locally only after the procedural emitters start successfully, and their previous volumes are restored when the interface is removed.
+Tuner changes are local to the current Studio play session. Use **EXPORT** and copy the printed assignments into your local `LFAAudio.client.lua` after the `BuildWorkletParams()` call to keep them after restarting. Existing legacy `Sound` objects below the engine, exhaust and transmission parts are muted locally only after the procedural emitters start successfully, and their previous volumes are restored when the interface is removed.
 
 ## Important Roblox limitation
 
