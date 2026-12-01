@@ -538,7 +538,9 @@ function LFATuningUI.Start(playerGui, params, redline)
 			for index, label in ipairs(xLabels) do
 				local rpmValue = math.floor((redline or 9000) * ((index - 1) / 5) / 100) * 100
 				label.Text = tostring(rpmValue) .. " rpm"
-				label.Position = UDim2.new((index - 1) / 5, 0, 1, -30)
+				label.Position = UDim2.fromOffset(
+					graph.Position.X.Offset + ((index - 1) / 5) * graph.AbsoluteSize.X,
+					graphFrame.AbsoluteSize.Y - 24)
 			end
 
 			for index, dot in ipairs(pointButtons) do
@@ -620,6 +622,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 			Size = UDim2.fromScale(0, 1),
 			BackgroundColor3 = COLORS.accent,
 			BorderSizePixel = 0,
+			Active = false,
 		})
 		addCorner(fill, 7)
 		local knob = create("Frame", track, {
@@ -628,6 +631,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 			Size = UDim2.fromOffset(14, 22),
 			BackgroundColor3 = COLORS.text,
 			BorderSizePixel = 0,
+			Active = false,
 		})
 		addCorner(knob, 6)
 
