@@ -16,6 +16,7 @@ local TAU = 2 * PI
 local SPEED_OF_SOUND = 343
 
 local StarterMotor = require(script.Parent:WaitForChild("StarterMotor"))
+local StartupSequence = require(script.Parent:WaitForChild("StartupSequence"))
 
 local function clamp(x, lo, hi)
 	return math.max(lo, math.min(hi, x))
@@ -306,6 +307,7 @@ function SoundSynthesis.new(params, sampleRate)
 		params = params,
 		sampleRate = sampleRate,
 		starterMotor = StarterMotor.new(params.starter or {}, firing, params.cycle or 720, sampleRate),
+		startupSequence = StartupSequence.new(params.startup or {}, params.idleRpm, sampleRate),
 		phase = 0,
 		phaseInitialized = false,
 		audioTime = 0,
@@ -582,6 +584,16 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 	-- This is a filtered slice of the real header pulses, not a synthetic tone.
 	local engineScreamBaseGain = clamp(p.engineScream or 0, 0, 0.35)
 	local engineScreamOrderHzPerRpm = (#p.firing / 120) * 3
+	local startupConfig = type(p.startup) == "table" and p.startup or {}
+	local startupBodyBoost = clamp(tonumber(startupConfig.flareBodyBoost) or 1.30, 1, 1.8)
+	local startupIntakeGain = clamp(tonumber(startupConfig.flareIntakeGain) or 1.18, 0, 2)
+	local startupEngineGain = clamp(tonumber(startupConfig.flareEngineGain) or 1.05, 0.5, 1.5)
+	local startupExhaustGain = clamp(tonumber(startupConfig.flareExhaustGain) or 1.0, 0.5, 1.5)
+	local startupPresenceScale = clamp(tonumber(startupConfig.flarePresenceScale) or 0.75, 0, 1)
+	local startupScreamScale = clamp(tonumber(startupConfig.flareScreamScale) or 0.12, 0, 1)
+	local startupTickScale = clamp(tonumber(startupConfig.flareTickScale) or 0.25, 0, 1)
+	local startupExhaustDetailScale = clamp(tonumber(startupConfig.flareExhaustDetailScale) or 0.45, 0, 1)
+	local startupExhaustRawnessScale = clamp(tonumber(startupConfig.flareExhaustRawnessScale) or 0.60, 0, 1)
 	local engineRawness = clamp(p.engineRawness or 1, 0, 2)
 	-- A small shared exhaust-pulse blend helps both spatial buses read as one engine.
 	local engineExhaustSync = clamp(p.engineExhaustSync or 0, 0, 0.25)
@@ -638,6 +650,8 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 	for sample = 0, frameCount - 1 do
 		local alpha = alphaStart + (alphaEnd - alphaStart) * ((sample + 1) / frameCount)
 		local rpm = math.max(0, rpmFrom + (rpmTo - rpmFrom) * alpha)
+		local startupBlend
+		rpm, startupBlend = self.startupSequence:ProcessSample(state, rpm)
 		local speed = math.max(0, speedFrom + (speedTo - speedFrom) * alpha)
 		local targetLoad = clamp(loadFrom + (loadTo - loadFrom) * alpha, 0, 1)
 		local loadTau = targetLoad > self.audioLoad and 0.045 or 0.105
@@ -841,13 +855,17 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			end
 
 			-- A low-order pressure contribution supplies engine-body weight; this is
-			-- driven by cylinder pressure, not a constant bass oscillator.
-			if cylinderPhase < 180 then
-				pressureRumble += self.p0[index] * pressureProfile(cylinderPhase)
-			end
-			if cylinderPhase >= 540 then
-				pressureRumble += 0.3 * mechanicalLoad
-					* pressureProfile(720 - cylinderPhase)
+			-- driven by the running engine's cylinder pressure, not a constant bass
+			-- oscillator. With the engine off the pre-ignition baseline stays quiet;
+			-- cranking texture comes from StarterMotor rather than false combustion.
+			if state.running == true then
+				if cylinderPhase < 180 then
+					pressureRumble += self.p0[index] * pressureProfile(cylinderPhase)
+				end
+				if cylinderPhase >= 540 then
+					pressureRumble += 0.3 * mechanicalLoad
+						* pressureProfile(720 - cylinderPhase)
+				end
 			end
 
 			-- Intake resonance follows cylinder phase and engine speed. The filter
@@ -886,8 +904,10 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local exhaustDetailBlend = clamp((rpmFraction - 0.45) / 0.55, 0, 1)
 		exhaustDetailBlend = exhaustDetailBlend * exhaustDetailBlend
 			* (3 - 2 * exhaustDetailBlend)
+		exhaustDetailBlend *= 1 - (1 - startupExhaustDetailScale) * startupBlend
 		local exhaustDetailGain = clamp((p.exhaustDetail or 1) * exhaustDetailCurveGain, 0, 2)
 		local exhaustRawness = clamp(p.exhaustRaw or 0, 0, 2)
+		exhaustRawness *= 1 - (1 - startupExhaustRawnessScale) * startupBlend
 		local liveChamberGain = clamp(p.chamberGain or 0.5, 0, 2)
 		-- Both exhaust banks follow the same live pitch and tone controls.
 		local exhaustL = processExhaust(self.chains[1], headerLeft, load,
@@ -904,6 +924,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		self.bodyLp[1] += self.bodyLpCoef[1] * (bodySource - self.bodyLp[1])
 		self.bodyLp[2] += self.bodyLpCoef[2] * (self.bodyLp[1] - self.bodyLp[2])
 		local bodyOut = self.bodyLp[2] * (0.55 * body)
+			* (1 + (startupBodyBoost - 1) * startupBlend)
 
 		-- Engine-bay microphone: retain a restrained midrange slice of the actual
 		-- cylinder/header pulses before the exhaust tubes colour them. This gives
@@ -921,6 +942,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- The narrow, RPM-tracking band keeps the engine's existing character intact.
 		local engineScreamGain = clamp(
 			engineScreamBaseGain * engineScreamCurveGain, 0, 0.60)
+			* (1 - (1 - startupScreamScale) * startupBlend)
 		local engineScreamSignal = 0
 		if engineScreamGain > 0 then
 			self.engineScreamCounter += 1
@@ -1401,11 +1423,12 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local exhaustRight = (exhaustR * exhaustWeight + exhaustL * (1 - exhaustWeight))
 			* exhaustBalanceGain
 		local tickSound = self.tick * noise * 0.012 * (1 - rpmFraction) * (1 - rpmFraction)
-		local engineAux = self.blockLp * 1.15
-			+ intake * 1.55
+		local engineAux = self.blockLp * (1.15 + 0.30 * startupBlend)
+			+ intake * 1.55 * (1 + (startupIntakeGain - 1) * startupBlend)
 			+ enginePresence * (0.30 * engineRawness)
+				* (1 - (1 - startupPresenceScale) * startupBlend)
 			+ engineScreamSignal * engineScreamGain * engineRawness
-			+ tickSound
+			+ tickSound * (1 - (1 - startupTickScale) * startupBlend)
 			+ (headerLeft + headerRight) * (0.012 * engineRawness)
 			+ ersTone + boostWhine + superGulp + bov
 		-- The original worklet keeps transmission whine separate from the engine voice.
@@ -1427,14 +1450,17 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- Keep each physical source independent so the A-Chassis adapter can place
 		-- engine, exhaust and transmission sound on their matching BaseParts.
 		local starterSample = self.starterMotor:ProcessSample(state, rpm)
-		local engineLayerLeft = (engineAux * engineBalanceGain + bodyOut + engineExhaustLink + starterSample)
-			* self.engineBusMix
+		local startupEngineVoice = (engineAux * engineBalanceGain + bodyOut + engineExhaustLink)
+			* (1 + (startupEngineGain - 1) * startupBlend)
+		local engineLayerLeft = (startupEngineVoice + starterSample) * self.engineBusMix
 		local engineLayerRight = engineLayerLeft
 		local transmissionLayer = gearLayer * self.transmissionBusMix
 		-- Afterfire is part of the exhaust path and follows the exhaust-side balance.
 		local exhaustPop = pop * exhaustBalanceGain
 		local exhaustLayerLeft = (exhaustLeft + exhaustPop) * self.exhaustBusMix
+			* (1 + (startupExhaustGain - 1) * startupBlend)
 		local exhaustLayerRight = (exhaustRight + exhaustPop) * self.exhaustBusMix
+			* (1 + (startupExhaustGain - 1) * startupBlend)
 		-- Independent output trims keep the engine bay present without having
 		-- to overdrive the exhaust channel that already has the desired character.
 		local engineBusOutputGain = clamp(p.engineBusOutputGain or 1, 0, 2)

@@ -183,11 +183,6 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 		math.max(0.001, numberOr(config.compressionPulseDecaySeconds, 0.030)) * self.sampleRate
 	))
 
-	local rotorHz = math.max(1, self.motorRpm / 60)
-	self.motorPhase = (self.motorPhase + TAU * rotorHz / self.sampleRate) % TAU
-	self.clickPhaseA = (self.clickPhaseA + TAU * numberOr(config.engagementClickHzA, 1450) / self.sampleRate) % TAU
-	self.clickPhaseB = (self.clickPhaseB + TAU * numberOr(config.engagementClickHzB, 2380) / self.sampleRate) % TAU
-
 	-- A geared DC starter has a low rotor fundamental, commutator harmonics and
 	-- a finer pinion/flywheel mesh. Compression pulses briefly load the motor,
 	-- creating the characteristic uneven "rr-rr-rr" beneath the electric whine.
@@ -196,6 +191,13 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 	local compressionPulse = self.compressionEnvelope
 	local loadDip = 1 - compressionPulse
 		* numberOr(config.compressionLoadDepth, 0.16) * compressionScale
+
+	local rotorHz = math.max(1, self.motorRpm / 60)
+	local compressionSpeedDip = clamp(numberOr(config.compressionSpeedDip, 0.055), 0, 0.25)
+	local loadedRotorHz = rotorHz * (1 - compressionPulse * compressionSpeedDip)
+	self.motorPhase = (self.motorPhase + TAU * loadedRotorHz / self.sampleRate) % TAU
+	self.clickPhaseA = (self.clickPhaseA + TAU * numberOr(config.engagementClickHzA, 1450) / self.sampleRate) % TAU
+	self.clickPhaseB = (self.clickPhaseB + TAU * numberOr(config.engagementClickHzB, 2380) / self.sampleRate) % TAU
 
 	local motorTone =
 		math.sin(self.motorPhase) * 0.30
@@ -234,7 +236,9 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 
 	-- The solenoid engagement transient is not attenuated by the slower motor
 	-- spin-up envelope, so it remains a short, distinct click at the start.
-	local clickOutput = clickTone * numberOr(config.engagementClickGain, 0.025)
+	local clickNoise = (whiteNoise - self.brushFilter) * self.engagementEnvelope
+		* numberOr(config.engagementImpactGain, 0.12)
+	local clickOutput = clickTone * numberOr(config.engagementClickGain, 0.07) + clickNoise
 	return (motorOutput * self.envelope + clickOutput) * numberOr(config.outputGain, 0.90)
 end
 
