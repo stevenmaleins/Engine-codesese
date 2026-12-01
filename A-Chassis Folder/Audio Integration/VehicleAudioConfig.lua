@@ -77,6 +77,7 @@ return {
 		enabled = true,
 		nominalCrankRpm = 195,
 		minimumTelemetryRpm = 60,
+		catchRpmThreshold = 440,
 		minimumCrankRpm = 135,
 		maximumCrankRpm = 255,
 		motorGearReduction = 24.0,
