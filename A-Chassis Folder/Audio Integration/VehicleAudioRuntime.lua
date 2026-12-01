@@ -145,8 +145,8 @@ local transmissionPart = findBasePart(body, routing.transmissionPart or "Transmi
 assert(enginePart, "[" .. displayName .. " Audio] Body engine BasePart was not found (configured name: " .. tostring(routing.enginePart or "Engine") .. ")")
 assert(exhaustPart, "[" .. displayName .. " Audio] Body exhaust BasePart was not found (configured name: " .. tostring(routing.exhaustPart or "Exhaust") .. ")")
 
--- Use the vehicle's A-Chassis tune only to normalize boost telemetry. The LFA
--- sound preset remains naturally aspirated and does not add turbo/supercharger audio.
+-- Use the active A-Chassis tune only to normalize boost telemetry. The per-car
+-- sound profile controls whether and how induction/boost sounds are synthesized.
 local vehicleTune: any = nil
 local tuneModule = car:FindFirstChild("A-Chassis Tune")
 if tuneModule and tuneModule:IsA("ModuleScript") then
@@ -168,7 +168,10 @@ local params = EngineConfig.BuildWorkletParams(preset, nil, profile.audio or {})
 applyProfileTuning(params, profile)
 params.engineSoundEnabled = features.engine ~= false
 params.exhaustSoundEnabled = features.exhaust ~= false
-params.transmissionSoundEnabled = features.gearbox == true
+if features.gearbox == true then
+	warn("[VehicleAudio] This output backend has no dedicated gearbox bus yet; gearbox audio remains disabled.")
+end
+params.transmissionSoundEnabled = false
 if features.afterfire == false then
 	params.pops = 0
 	params.popThump = 0
@@ -223,9 +226,8 @@ local function cleanup()
 end
 
 local function startOutputs()
-	-- One DSP instance calculates the engine, exhaust and gear layers together.
-	-- Each layer is then written to its own spatial emitter without re-running
-	-- the 10-cylinder combustion and exhaust calculations three times.
+	-- One DSP instance renders the engine and exhaust buses in a single pass,
+	-- avoiding a full re-run of combustion/exhaust processing for each emitter.
 	local synth = SoundSynthesis.new(params, 48000)
 	local busDefinitions = {
 		{ name = "engine", parent = enginePart },
@@ -293,8 +295,8 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 	local throttle = math.clamp(getNumberValue(values, "Throttle", 0), 0, 1)
 	local requestedThrottle = math.clamp(getNumberValue(values, "InputThrottle", 0), 0, 1)
 	local torque = getNumberValue(values, "Torque", 0)
-	-- The physical A-Chassis gearbox remains active; procedural gearbox audio
-	-- is intentionally omitted from the LFA mix revision.
+	-- A-Chassis gearbox physics remains active. A separate procedural gearbox
+	-- audio bus is not wired to this two-emitter output yet.
 
 	local velocityObject = values:FindFirstChild("Velocity")
 	local velocity = velocityObject and (velocityObject :: any).Value
