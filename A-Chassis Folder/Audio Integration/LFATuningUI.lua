@@ -34,6 +34,7 @@ local CURVES = {
 			{x = 0.30, y = 1.00},
 			{x = 0.60, y = 1.00},
 			{x = 0.80, y = 1.125},
+			{x = 0.90, y = 1.211},
 			{x = 1.00, y = 1.25},
 		},
 	},
@@ -50,6 +51,7 @@ local CURVES = {
 			{x = 0.30, y = 1.00},
 			{x = 0.60, y = 1.00},
 			{x = 0.80, y = 1.125},
+			{x = 0.90, y = 1.211},
 			{x = 1.00, y = 1.25},
 		},
 	},
@@ -422,7 +424,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 		addCorner(graph, 5)
 
 		local yTop = makeLabel(graphFrame, "", UDim2.fromOffset(7, 12), UDim2.fromOffset(40, 18), COLORS.muted, 10)
-		local yBottom = makeLabel(graphFrame, "", UDim2.fromOffset(7, 0), UDim2.fromOffset(40, 18), COLORS.muted, 10)
+		local yBottom = makeLabel(graphFrame, "", UDim2.new(0, 7, 1, -42), UDim2.fromOffset(40, 18), COLORS.muted, 10)
 		local axisTitle = makeLabel(graphFrame, "MULTIPLIER / GAIN", UDim2.fromOffset(52, 0), UDim2.fromOffset(180, 15), COLORS.muted, 9)
 		axisTitle.TextYAlignment = Enum.TextYAlignment.Top
 
@@ -753,7 +755,8 @@ function LFATuningUI.Start(playerGui, params, redline)
 			params.engineScream = 0.22
 			params.engineRawness = 1.35
 			params.enginePitchCurve[4].y = 1.22
-			params.enginePitchCurve[5].y = 1.42
+			params.enginePitchCurve[5].y = 1.32
+			params.enginePitchCurve[6].y = 1.42
 			params.engineScreamCurve[4].y = 1.3
 			params.engineScreamCurve[5].y = 1.6
 			for _, update in pairs(controlsByKey) do update() end
