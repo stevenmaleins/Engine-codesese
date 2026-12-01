@@ -102,7 +102,7 @@ return {
 		spinUpSeconds = 0.055,
 		spinDownSeconds = 0.035,
 		releaseSeconds = 0.060,
-		catchReleaseSeconds = 0.008,
+		catchReleaseSeconds = 0.004,
 		outputGain = 0.90,
 	},
 
