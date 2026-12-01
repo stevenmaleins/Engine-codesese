@@ -51,3 +51,28 @@ The adapter uses **one synthesis instance** to calculate the engine and exhaust 
 4. Test idle, free revving, acceleration and moving away from the car to check the engine and exhaust source positions. Gearbox sound is intentionally silent in this revision.
 
 This has not yet been executed in Roblox Studio. Test it locally before using or merging the integration.
+
+
+## Live audio tuning panel
+
+Two additional ModuleScripts are required in the same **Audio Integration** folder:
+
+- `AudioTuningConfig`
+- `AudioTuningUI`
+
+Keep the updated `LFAAudio` LocalScript and `SoundSynthesis` ModuleScript in that folder too. The tuner is opened with **F7** or the **AUDIO TUNING** button in the top-right corner while the car's audio adapter is running.
+
+### What can be tuned
+
+- **Engine:** engine-bus volume, V10 scream amount, intake resonance, engine rawness, and an RPM graph for engine pitch and rawness.
+- **Exhaust:** exhaust-bus volume, muffler amount, exhaust body, upper harmonics, and RPM graphs for exhaust pitch, rawness and upper-band detail.
+- **Routing:** the RPM curve for how much engine sound is sent to the rear exhaust emitter, its maximum feed level, engine/exhaust balance, and the shared exhaust-pulse blend.
+- **General:** master level, output limiting and wind/road noise.
+
+The graph's X-axis is RPM as a percentage of the configured redline. Drag each point vertically to change its value. Curve interpolation is smoothed between points. Slider and graph changes are applied to the live parameter table, so they take effect while the engine is running; restarting the audio processor is not required.
+
+### Keeping your tuned values
+
+The panel changes are local to the current Play session and are not automatically saved between Studio runs or replicated as a shared multiplayer setting. Click **PRINT CONFIG** to print the current Lua table in Studio's Output window. Copy that table into `AudioTuningConfig.lua`, replacing the contents of `AudioTuningConfig.Defaults`, to use the same tuning on the next run.
+
+The panel only changes procedural sound parameters. It does not modify A-Chassis physics, gear ratios, torque, handling or the car's tune module.
