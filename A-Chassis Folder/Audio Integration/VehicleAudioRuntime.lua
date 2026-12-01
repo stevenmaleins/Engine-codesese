@@ -324,11 +324,13 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 	local starting = startingValue and (startingValue :: any).Value == true or false
 	local chassisOn = isOnValue and (isOnValue :: any).Value == true or false
 
-	-- While A-Chassis says the starter is engaged, the engine is still cranking.
-	-- Once Starting clears, IsOn/RPM confirms the engine has caught and combustion
-	-- takes over. This prevents normal combustion pulses from playing over the
-	-- electric starter whine.
-	local running = not starting and (chassisOn or rpm > 120)
+	-- The starter can remain engaged briefly as RPM rises through the catch.
+	-- Use the configured idle RPM to distinguish true firing speed from starter
+	-- cranking speed; the A-Chassis Starting value remains the primary signal.
+	local catchRpmThreshold = tonumber(starterConfig.catchRpmThreshold)
+		or math.max(120, (tonumber(preset.idleRpm) or 700) * 0.55)
+	local rpmConfirmsCatch = rpm >= catchRpmThreshold
+	local running = (not starting and chassisOn) or rpmConfirmsCatch
 	local starterEngaged = starting and not running
 	local torqueLoad = math.abs(torque) / math.max(1, preset.peakTorque)
 	local load = math.clamp(math.max(throttle, torqueLoad * 0.8), 0, 1)
