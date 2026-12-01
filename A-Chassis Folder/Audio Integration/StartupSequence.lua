@@ -112,9 +112,10 @@ function StartupSequence:ProcessSample(state, physicalRpm)
 					self.stage = "running"
 					self.seenCrank = false
 				else
-					-- Exponential falloff gives the startup flare a gentle, non-linear
-					-- decay into the normal idle without a sudden pitch step.
-					self.blend = math.exp(-3.0 * decayProgress)
+					-- Normalized exponential falloff gives a natural curved decay while
+					-- reaching exactly zero at the end of the configured settle window.
+					local decayEnd = math.exp(-3.0)
+					self.blend = (math.exp(-3.0 * decayProgress) - decayEnd) / (1 - decayEnd)
 				end
 			end
 		end
