@@ -943,13 +943,25 @@ function TuningUIController.Start(playerGui, params, redline, profile)
 
 	setTab("curves")
 	setOpen(true)
-	RunService.RenderStepped:Wait()
-	updateGraph()
 
+	-- Return cleanup immediately instead of yielding here. If the optional
+	-- LocalScript is disabled, its owner can always unregister this UI cleanly.
 	local destroyed = false
+	local initialUpdateConnection
+	initialUpdateConnection = RunService.RenderStepped:Connect(function()
+		if initialUpdateConnection then
+			initialUpdateConnection:Disconnect()
+			initialUpdateConnection = nil
+		end
+		if not destroyed then
+			updateGraph()
+		end
+	end)
+
 	return function()
 		if destroyed then return end
 		destroyed = true
+		if initialUpdateConnection then initialUpdateConnection:Disconnect() end
 		if inputChangedConnection then inputChangedConnection:Disconnect() end
 		if inputEndedConnection then inputEndedConnection:Disconnect() end
 		if inputBeganConnection then inputBeganConnection:Disconnect() end
