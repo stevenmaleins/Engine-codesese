@@ -487,7 +487,8 @@ function LFATuningUI.Start(playerGui, params, redline)
 		buildGrid()
 
 		local curveIds = {"enginePitch", "exhaustPitch", "engineLevel", "exhaustLevel", "rearFeed", "scream", "exhaustDetail"}
-		for index, id in ipairs(curveIds) do
+		for index, curveId in ipairs(curveIds) do
+			local id = curveId
 			local curve = CURVES[id]
 			local button = create("TextButton", curveButtons, {
 				Name = "Curve_" .. id,
@@ -521,6 +522,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 		end
 
 		for index = 1, 6 do
+			local pointIndex = index
 			local dot = create("TextButton", graph, {
 				Name = "Point_" .. index,
 				AnchorPoint = Vector2.new(0.5, 0.5),
@@ -554,8 +556,8 @@ function LFATuningUI.Start(playerGui, params, redline)
 			dot.InputBegan:Connect(function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton1
 					or input.UserInputType == Enum.UserInputType.Touch then
-					activeControl = {kind = "point", index = index}
-					selectedPoint = index
+					activeControl = {kind = "point", index = pointIndex}
+					selectedPoint = pointIndex
 					updateGraph()
 				end
 			end)
@@ -823,12 +825,14 @@ function LFATuningUI.Start(playerGui, params, redline)
 		{key = "presets", label = "PRESETS / EXPORT"},
 	}
 	for index, tab in ipairs(tabNames) do
+		local tabKey = tab.key
+		local tabLabel = tab.label
 		local button = create("TextButton", tabBar, {
-			Name = "Tab_" .. tab.key,
+			Name = "Tab_" .. tabKey,
 			Size = UDim2.fromOffset(190, 32),
 			BackgroundColor3 = COLORS.panel2,
 			BorderSizePixel = 0,
-			Text = tab.label,
+			Text = tabLabel,
 			TextColor3 = COLORS.text,
 			TextSize = 10,
 			Font = Enum.Font.GothamBold,
@@ -837,8 +841,8 @@ function LFATuningUI.Start(playerGui, params, redline)
 		})
 		addCorner(button, 6)
 		button.Activated:Connect(function()
-			setTab(tab.key)
-			if tab.key == "curves" then
+			setTab(tabKey)
+			if tabKey == "curves" then
 				task.defer(updateGraph)
 			end
 		end)
