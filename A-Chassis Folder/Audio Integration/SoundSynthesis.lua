@@ -19,6 +19,36 @@ local function clamp(x, lo, hi)
 	return math.max(lo, math.min(hi, x))
 end
 
+local function sampleRpmCurve(points, x, fallback)
+	if type(points) ~= "table" or #points == 0 then
+		return fallback
+	end
+	local first = points[1]
+	local firstX = type(first) == "table" and tonumber(first.x) or nil
+	local firstY = type(first) == "table" and tonumber(first.y) or nil
+	if firstX == nil or firstY == nil then
+		return fallback
+	end
+	if x <= firstX then
+		return firstY
+	end
+	for index = 2, #points do
+		local left = points[index - 1]
+		local right = points[index]
+		if type(left) == "table" and type(right) == "table" then
+			local x0 = tonumber(left.x) or 0
+			local x1 = tonumber(right.x) or x0
+			local y0 = tonumber(left.y) or fallback
+			local y1 = tonumber(right.y) or y0
+			if x <= x1 then
+				local alpha = clamp((x - x0) / math.max(0.000001, x1 - x0), 0, 1)
+				return y0 + (y1 - y0) * alpha
+			end
+		end
+	end
+	return tonumber(points[#points].y) or fallback
+end
+
 local function coefficient(sampleRate, cutoffHz)
 	return 1 - math.exp(-2 * PI * math.max(1, cutoffHz) / sampleRate)
 end
@@ -220,14 +250,17 @@ local function newExhaustChain(params, sampleRate, lengthScale)
 	}
 end
 
-local function processExhaust(chain, input, load, detailBlend, sampleRate)
+local function processExhaust(chain, input, load, detailBlend, sampleRate, exhaustRawness, exhaustDetail, chamberGain)
 	local collector = delayProcess(chain.collector, input)
 	chain.mufLp += chain.mufLpCoef * (collector - chain.mufLp)
 	local chamber = delayProcess(chain.chamber, chain.mufLp)
-	local mixed = collector + chain.chamberGain * chamber
+	local liveChamberGain = clamp(tonumber(chamberGain) or chain.chamberGain, 0, 2)
+	local mixed = collector + liveChamberGain * chamber
 		+ chain.muffler * (0.5 * chain.mufLp - collector)
 	local tail = delayProcess(chain.tail, mixed)
-	local edge = (0.055 + 0.13 * load) * (1 + 0.25 * chain.exhaustRaw)
+	local liveRawness = clamp(tonumber(exhaustRawness) or chain.exhaustRaw or 0, 0, 2)
+	local liveDetail = clamp(tonumber(exhaustDetail) or 1, 0, 2)
+	local edge = (0.055 + 0.13 * load) * (1 + 0.25 * liveRawness)
 	local differentiated = tail + edge * (tail - chain.previous)
 	chain.previous = tail
 	local scaled = differentiated * (0.9 + 0.35 * (1 - chain.muffler))
@@ -244,8 +277,8 @@ local function processExhaust(chain, input, load, detailBlend, sampleRate)
 	-- through the standalone exhaust output while leaving the hollow body intact.
 	chain.upperAir += chain.upperAirCoef * (clipped - chain.upperAir)
 	local exhaustUpperBand = chain.upperAir - chain.air
-	local upperBandGain = 0.42 * detailBlend
-	local bodyGain = 1 - 0.10 * detailBlend
+	local upperBandGain = 0.42 * detailBlend * liveDetail
+	local bodyGain = 1 - 0.10 * detailBlend * math.min(liveDetail, 2)
 	return exhaustBody * bodyGain + exhaustUpperBand * upperBandGain
 end
 
@@ -544,10 +577,11 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 	local cycle = p.cycle or 720
 	-- A small third-order V10 firing harmonic adds a hint of high-rpm scream.
 	-- This is a filtered slice of the real header pulses, not a synthetic tone.
-	local engineScreamGain = clamp(p.engineScream or 0, 0, 0.16)
+	local engineScreamBaseGain = clamp(p.engineScream or 0, 0, 0.35)
 	local engineScreamOrderHzPerRpm = (#p.firing / 120) * 3
+	local engineRawness = clamp(p.engineRawness or 1, 0, 2)
 	-- A small shared exhaust-pulse blend helps both spatial buses read as one engine.
-	local engineExhaustSync = clamp(p.engineExhaustSync or 0, 0, 0.12)
+	local engineExhaustSync = clamp(p.engineExhaustSync or 0, 0, 0.25)
 
 	if not self.phaseInitialized then
 		self.phase = fromState.crankAngle or state.crankAngle or 0
@@ -627,11 +661,14 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local highRpmPitchBlend = clamp((rpmFraction - 0.60) / 0.40, 0, 1)
 		highRpmPitchBlend = highRpmPitchBlend * highRpmPitchBlend
 			* (3 - 2 * highRpmPitchBlend)
-		local highRpmPitchMultiplier = 1 + 0.25 * highRpmPitchBlend
+		local legacyPitchMultiplier = 1 + 0.25 * highRpmPitchBlend
+		local enginePitchMultiplier = clamp(
+			sampleRpmCurve(p.enginePitchCurve, rpmFraction, legacyPitchMultiplier), 0.5, 2)
+		local exhaustPitchMultiplier = clamp(
+			sampleRpmCurve(p.exhaustPitchCurve, rpmFraction, legacyPitchMultiplier), 0.5, 2)
 
-		-- Retune the existing exhaust tubes without adding another sound layer.
-		-- 0.8x delay at redline corresponds to a 1.25x resonance frequency.
-		local exhaustDelayScale = 1 / highRpmPitchMultiplier
+		-- Retune the exhaust tubes from their own editable RPM curve.
+		local exhaustDelayScale = 1 / exhaustPitchMultiplier
 		for _, chain in ipairs(self.chains) do
 			chain.collector.delay = chain.collectorBaseDelay * exhaustDelayScale
 			chain.chamber.delay = chain.chamberBaseDelay * exhaustDelayScale
@@ -811,11 +848,15 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local exhaustDetailBlend = clamp((rpmFraction - 0.45) / 0.55, 0, 1)
 		exhaustDetailBlend = exhaustDetailBlend * exhaustDetailBlend
 			* (3 - 2 * exhaustDetailBlend)
-		-- Both exhaust banks keep the same body/upper-band balance and pitch curve.
+		local exhaustDetailCurveGain = sampleRpmCurve(p.exhaustDetailCurve, rpmFraction, 1)
+		local exhaustDetailGain = clamp((p.exhaustDetail or 1) * exhaustDetailCurveGain, 0, 2)
+		local exhaustRawness = clamp(p.exhaustRaw or 0, 0, 2)
+		local liveChamberGain = clamp(p.chamberGain or 0.5, 0, 2)
+		-- Both exhaust banks follow the same live pitch and tone controls.
 		local exhaustL = processExhaust(self.chains[1], headerLeft, load,
-			exhaustDetailBlend, sampleRate)
+			exhaustDetailBlend, sampleRate, exhaustRawness, exhaustDetailGain, liveChamberGain)
 		local exhaustR = processExhaust(self.chains[2], headerRight, load,
-			exhaustDetailBlend, sampleRate)
+			exhaustDetailBlend, sampleRate, exhaustRawness, exhaustDetailGain, liveChamberGain)
 
 		-- Match the reference radiation point: body coloration comes from the
 		-- same header signal after turbo attenuation, not the raw unfiltered pulses.
@@ -841,11 +882,13 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 
 		-- Bring out a little third firing-order energy as the LFA approaches redline.
 		-- The narrow, RPM-tracking band keeps the engine's existing character intact.
+		local engineScreamGain = clamp(
+			engineScreamBaseGain * sampleRpmCurve(p.engineScreamCurve, rpmFraction, 1), 0, 0.60)
 		local engineScreamSignal = 0
 		if engineScreamGain > 0 then
 			self.engineScreamCounter += 1
 			-- The scream's center frequency rises up to 25% at high RPM; level is unchanged here.
-			local screamTargetHz = clamp(rpm * engineScreamOrderHzPerRpm * highRpmPitchMultiplier, 650, 3400)
+			local screamTargetHz = clamp(rpm * engineScreamOrderHzPerRpm * enginePitchMultiplier, 650, 4000)
 			if self.engineScreamCounter % 64 == 1
 				or math.abs(screamTargetHz - self.engineScreamHz) > 90 then
 				self.engineScreamHz += (screamTargetHz - self.engineScreamHz) * 0.28
@@ -864,7 +907,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local rpmPosition = clamp(rpm / redline, 0, 1)
 		local targetFormantHz = (210
 			+ (topFormantHz - 210) * math.pow(rpmPosition, 1.2))
-			* highRpmPitchMultiplier
+			* enginePitchMultiplier
 		if self.intakeCounter % 64 == 1
 			or math.abs(targetFormantHz - self.intakeFormantHz) > 45 then
 			self.intakeFormantHz += (targetFormantHz - self.intakeFormantHz) * 0.35
@@ -1323,10 +1366,10 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local tickSound = self.tick * noise * 0.012 * (1 - rpmFraction) * (1 - rpmFraction)
 		local engineAux = self.blockLp * 1.15
 			+ intake * 1.55
-			+ enginePresence * 0.30
-			+ engineScreamSignal * engineScreamGain
+			+ enginePresence * (0.30 * engineRawness)
+			+ engineScreamSignal * engineScreamGain * engineRawness
 			+ tickSound
-			+ (headerLeft + headerRight) * 0.012
+			+ (headerLeft + headerRight) * (0.012 * engineRawness)
 			+ ersTone + boostWhine + superGulp + bov
 		-- The original worklet keeps transmission whine separate from the engine voice.
 		local gearBalanceGain = 0.45 + 0.55 * engineExhaustMix
@@ -1369,9 +1412,11 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- narrow scream-only copy was too quiet to survive under the exhaust.
 		-- This smooth RPM blend carries the recognizable engine voice to the rear
 		-- while keeping the original exhaust signal and processing intact.
-		local rearEngineFeedBlend = clamp((rpmFraction - 0.30) / 0.70, 0, 1)
-		rearEngineFeedBlend = rearEngineFeedBlend * rearEngineFeedBlend
-			* (3 - 2 * rearEngineFeedBlend)
+		local legacyRearFeedBlend = clamp((rpmFraction - 0.30) / 0.70, 0, 1)
+		legacyRearFeedBlend = legacyRearFeedBlend * legacyRearFeedBlend
+			* (3 - 2 * legacyRearFeedBlend)
+		local rearEngineFeedBlend = clamp(
+			sampleRpmCurve(p.rearEngineFeedCurve, rpmFraction, legacyRearFeedBlend), 0, 1.25)
 		local rearEngineFeedGain = clamp(p.rearEngineFeedGain or 0, 0, 1.25)
 			* rearEngineFeedBlend
 		local rearEngineFeedLeft = engineRawLeft * rearEngineFeedGain
