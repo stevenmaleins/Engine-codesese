@@ -177,8 +177,6 @@ if features.afterfire == false then
 	params.popThump = 0
 	params.popBang = 0
 	params.popWhump = 0
-	params.popCrack = 0
-	params.popTone = 0
 end
 
 local camera = workspace.CurrentCamera
