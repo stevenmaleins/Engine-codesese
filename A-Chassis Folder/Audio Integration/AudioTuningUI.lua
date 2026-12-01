@@ -207,9 +207,9 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 		})
 		corner(card, 9)
 		stroke(card, COLORS.line, 1)
-		label(card, "RPM CURVE EDITOR", 12,
+		local curveTitle = label(card, "RPM CURVE EDITOR", 12,
 			UDim2.fromOffset(14, 8), UDim2.new(0.52, 0, 0, 20), COLORS.text, Enum.Font.GothamBold)
-		label(card, "Drag a point up/down to change its value", 10,
+		local curveHelp = label(card, "Drag a point up/down to change its value", 10,
 			UDim2.new(0.48, 0, 0, 8), UDim2.new(0.49, -12, 0, 20), COLORS.muted)
 
 		local selector = make("Frame", card, {
@@ -348,6 +348,12 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 
 		local function selectDefinition(definition)
 			activeDefinition = definition
+			curveTitle.Text = definition.label
+			curveHelp.Text = string.format(
+				"Scale %.2f%s to %.2f%s  •  X = RPM %% of redline",
+				definition.min, definition.unit,
+				definition.max, definition.unit
+			)
 			for _, entry in ipairs(selectorButtons) do
 				entry.button.BackgroundColor3 = entry.definition == definition
 					and COLORS.accentDark or COLORS.cardAlt
@@ -368,6 +374,8 @@ function AudioTuningUI.Start(player, settings, configModule, onChanged)
 			end)
 			table.insert(selectorButtons, { button = tabButton, definition = definition })
 		end
+
+		selectDefinition(activeDefinition)
 
 		for index, pointButton in ipairs(pointButtons) do
 			pointButton.InputBegan:Connect(function(input)
