@@ -70,6 +70,9 @@ function StarterMotor.new(config, firing, cycle, sampleRate)
 		engagementEnvelope = 0,
 		clickPhaseA = 0,
 		clickPhaseB = 0,
+		noiseState = 104729,
+		brushFilter = 0,
+		brushFilterCoef = 1 - math.exp(-TAU * 2600 / sampleRate),
 		wasEngaged = false,
 	}, StarterMotor)
 end
@@ -196,6 +199,13 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 		self.motorPhase * gearTeeth + 0.12 * math.sin(self.motorPhase * 0.5)
 	) * 0.22
 
+	-- Light brush/commutator roughness keeps the starter from sounding like a
+	-- perfectly clean electronic oscillator.
+	self.noiseState = (self.noiseState * 48271) % 2147483647
+	local whiteNoise = self.noiseState / 1073741823.5 - 1
+	self.brushFilter += (whiteNoise - self.brushFilter) * self.brushFilterCoef
+	local brushTexture = self.brushFilter * 0.65 + (whiteNoise - self.brushFilter) * 0.35
+
 	local crankRadians = self.crankPhase * PI / 180
 	local compressionTone = compressionPulse * (
 		math.sin(crankRadians * self.compressionOrder + 0.30) * 0.65
@@ -211,6 +221,7 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 		motorTone * numberOr(config.motorWhineGain, 0.22) * loadDip
 		+ gearTone * numberOr(config.gearMeshGain, 0.075)
 		+ compressionTone * numberOr(config.crankPulseGain, 0.13)
+		+ brushTexture * numberOr(config.brushNoiseGain, 0.02) * loadDip
 
 	-- The solenoid engagement transient is not attenuated by the slower motor
 	-- spin-up envelope, so it remains a short, distinct click at the start.
