@@ -61,6 +61,14 @@ function StartupSequence:ProcessSample(state, physicalRpm)
 		self.stage = running and "running" or "idle"
 	end
 
+	-- The sequence is a lightweight one-shot processor. During normal idle,
+	-- normal driving or an engine-off wait, skip the transition logic entirely.
+	if self.stage == "running" and running and not starting and not starterEngaged then
+		return physicalRpm, 0
+	elseif self.stage == "idle" and not running and not starting and not starterEngaged then
+		return physicalRpm, 0
+	end
+
 	if starting or starterEngaged then
 		self.seenCrank = true
 		if not running then
