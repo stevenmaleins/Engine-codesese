@@ -362,7 +362,7 @@ function TuningUIController.Start(playerGui, params, redline, profile)
 		Size = UDim2.fromOffset(170, 36),
 		BackgroundColor3 = COLORS.panel,
 		BorderSizePixel = 0,
-		Text = "VEHICLE AUDIO TUNER  [F7]",
+		Text = string.upper(displayName .. " AUDIO TUNER [F7]"),
 		TextColor3 = COLORS.text,
 		TextSize = 11,
 		Font = Enum.Font.GothamBold,
@@ -828,7 +828,7 @@ function TuningUIController.Start(playerGui, params, redline, profile)
 		end)
 
 		makeLabel(page, "EXPORT / KEEP YOUR TUNE", UDim2.fromOffset(4, 232), UDim2.fromOffset(260, 22), COLORS.muted, 11, Enum.Font.GothamBold)
-		makeLabel(page, "EXPORT prints Lua assignments in the Studio Output window. Copy them into your preset to keep the values after restarting.", UDim2.fromOffset(4, 258), UDim2.new(1, -8, 0, 42), COLORS.text, 11)
+		makeLabel(page, "EXPORT prints replacement defaults and curves for VehicleAudioConfig. Copy them under the tuning table to keep the values after restarting.", UDim2.fromOffset(4, 258), UDim2.new(1, -8, 0, 42), COLORS.text, 11)
 		makeLabel(page, "Runtime edits are local to this play session; they are not saved to Roblox DataStores or the place file.", UDim2.fromOffset(4, 306), UDim2.new(1, -8, 0, 36), COLORS.muted, 10)
 	end
 
