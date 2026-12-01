@@ -86,6 +86,7 @@ return {
 		gearMeshTeeth = 9,
 		motorWhineGain = 0.22,
 		gearMeshGain = 0.075,
+		brushNoiseGain = 0.020,
 		crankPulseGain = 0.13,
 		compressionLoadDepth = 0.18,
 		compressionPulseDecaySeconds = 0.030,
