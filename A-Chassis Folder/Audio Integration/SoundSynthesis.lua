@@ -15,6 +15,8 @@ local PI = math.pi
 local TAU = 2 * PI
 local SPEED_OF_SOUND = 343
 
+local StarterMotor = require(script.Parent:WaitForChild("StarterMotor"))
+
 local function clamp(x, lo, hi)
 	return math.max(lo, math.min(hi, x))
 end
@@ -303,6 +305,7 @@ function SoundSynthesis.new(params, sampleRate)
 	return setmetatable({
 		params = params,
 		sampleRate = sampleRate,
+		starterMotor = StarterMotor.new(params.starter or {}, firing, params.cycle or 720, sampleRate),
 		phase = 0,
 		phaseInitialized = false,
 		audioTime = 0,
@@ -718,7 +721,9 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		self.audioTime += 1 / sampleRate
 		local crankStep = rpm * 6 / sampleRate
 		self.phase += crankStep
-		local runningTarget = state.running and 1 or (state.starter and 0.30 or 0)
+		-- Combustion starts only after the runtime reports a caught/running engine.
+		-- Cranking compression and electric starter texture are handled separately.
+		local runningTarget = state.running and 1 or 0
 		local runningTau = runningTarget > self.runningMix and 0.025 or 0.14
 		self.runningMix += (runningTarget - self.runningMix)
 			* (1 - math.exp(-1 / (runningTau * sampleRate)))
@@ -765,8 +770,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			-- The exhaust pressure then develops over the next ~135 crank degrees.
 			if cylinderPhase < previousCylinderPhase - 360 then
 				self.evoJit[index] = self.rng:NextNumber(0, 3)
-				local shouldFire = (state.running == true or state.starter == true)
-					and state.cut ~= true
+				local shouldFire = state.running == true and state.cut ~= true
 				-- Real overrun fuel-cut is consistent, not a random 70% misfire.
 				-- Sparse afterfire is handled separately by the preset-controlled pop model.
 				if overrun then
@@ -1410,7 +1414,8 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- No extra engine-only boost or synthetic combustion layer is added.
 		-- Keep each physical source independent so the A-Chassis adapter can place
 		-- engine, exhaust and transmission sound on their matching BaseParts.
-		local engineLayerLeft = (engineAux * engineBalanceGain + bodyOut + engineExhaustLink)
+		local starterSample = self.starterMotor:ProcessSample(state, rpm)
+		local engineLayerLeft = (engineAux * engineBalanceGain + bodyOut + engineExhaustLink + starterSample)
 			* self.engineBusMix
 		local engineLayerRight = engineLayerLeft
 		local transmissionLayer = gearLayer * self.transmissionBusMix
