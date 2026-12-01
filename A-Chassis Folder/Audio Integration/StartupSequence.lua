@@ -56,7 +56,12 @@ function StartupSequence:ProcessSample(state, physicalRpm)
 	-- that is already running. A real starter/Starting edge arms the sequence.
 	if not self.initialized then
 		self.initialized = true
-		self.stage = running and "running" or "idle"
+		if starting or starterEngaged then
+			self.seenCrank = true
+			self.stage = "cranking"
+		else
+			self.stage = running and "running" or "idle"
+		end
 	end
 
 	-- The sequence is a lightweight one-shot processor. During normal idle,
