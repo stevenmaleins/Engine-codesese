@@ -166,6 +166,19 @@ local totalMaxBoost = turboMaxBoost + superMaxBoost
 
 local params = EngineConfig.BuildWorkletParams(preset, nil, profile.audio or {})
 applyProfileTuning(params, profile)
+
+-- Per-car starter configuration is passed into the shared sample processor.
+-- The firing list comes from EngineFiring, so crank pulses follow this engine's
+-- cylinder count/layout rather than assuming a fixed firing interval.
+local starterConfig = table.clone(profile.starter or {})
+starterConfig.cylinders = tonumber(starterConfig.cylinders) or tonumber(preset.cylinders) or 4
+starterConfig.compressionRatio = tonumber(starterConfig.compressionRatio)
+	or tonumber(preset.compressionRatio) or 10
+if starterConfig.enabled == nil then
+	starterConfig.enabled = false
+end
+params.starter = starterConfig
+
 params.engineSoundEnabled = features.engine ~= false
 params.exhaustSoundEnabled = features.exhaust ~= false
 if features.gearbox == true then
@@ -308,8 +321,15 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 	local normalizedBoost = totalMaxBoost > 0 and math.clamp(boost / totalMaxBoost, 0, 1) or 0
 	local normalizedTurbo = turboMaxBoost > 0 and math.clamp(turboBoost / turboMaxBoost, 0, 1) or 0
 
-	local running = (isOnValue and (isOnValue :: any).Value == true) or rpm > 120
 	local starting = startingValue and (startingValue :: any).Value == true or false
+	local chassisOn = isOnValue and (isOnValue :: any).Value == true or false
+
+	-- While A-Chassis says the starter is engaged, the engine is still cranking.
+	-- Once Starting clears, IsOn/RPM confirms the engine has caught and combustion
+	-- takes over. This prevents normal combustion pulses from playing over the
+	-- electric starter whine.
+	local running = not starting and (chassisOn or rpm > 120)
+	local starterEngaged = starting and not running
 	local torqueLoad = math.abs(torque) / math.max(1, preset.peakTorque)
 	local load = math.clamp(math.max(throttle, torqueLoad * 0.8), 0, 1)
 
@@ -327,7 +347,7 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 		clutch = 0,
 		shifting = false,
 		running = running,
-		starter = starting,
+		starter = starterEngaged,
 	}
 
 	for _, output in ipairs(outputs) do
