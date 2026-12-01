@@ -1,0 +1,241 @@
+-- StarterMotor.lua
+-- Asset-free starter motor and cranking layer.
+-- The event cadence is driven by the vehicle's generated firing-order angles so
+-- compression pulses follow the configured engine rather than a fixed V10 loop.
+
+local StarterMotor = {}
+StarterMotor.__index = StarterMotor
+
+local PI = math.pi
+local TAU = PI * 2
+
+local function clamp(value, low, high)
+	return math.max(low, math.min(high, value))
+end
+
+local function numberOr(value, fallback)
+	local number = tonumber(value)
+	if not number or number ~= number then
+		return fallback
+	end
+	return number
+end
+
+local function timeAlpha(seconds, sampleRate)
+	return 1 - math.exp(-1 / (math.max(0.001, seconds) * sampleRate))
+end
+
+local function buildEventAngles(firing, cycle, cylinders)
+	local angles = {}
+	if type(firing) == "table" then
+		for _, event in ipairs(firing) do
+			local angle = type(event) == "table" and tonumber(event.angle) or nil
+			if angle then
+				table.insert(angles, angle % cycle)
+			end
+		end
+	end
+
+	if #angles == 0 then
+		local count = math.max(1, math.floor(cylinders or 4))
+		for index = 0, count - 1 do
+			table.insert(angles, cycle * index / count)
+		end
+	end
+
+	table.sort(angles)
+	return angles
+end
+
+function StarterMotor.new(config, firing, cycle, sampleRate)
+	config = type(config) == "table" and config or {}
+	sampleRate = sampleRate or 48000
+	cycle = numberOr(cycle, 720)
+	if cycle <= 0 then
+		cycle = 720
+	end
+
+	return setmetatable({
+		config = config,
+		sampleRate = sampleRate,
+		cycle = cycle,
+		compressionOrder = math.max(0.5, numberOr(config.cylinders, 4) * 0.5),
+		eventAngles = buildEventAngles(firing, cycle, numberOr(config.cylinders, 4)),
+		eventIndex = 1,
+		crankPhase = 0,
+		motorPhase = 0,
+		motorRpm = 0,
+		envelope = 0,
+		compressionEnvelope = 0,
+		engagementEnvelope = 0,
+		clickPhaseA = 0,
+		clickPhaseB = 0,
+		noiseState = 104729,
+		brushFilter = 0,
+		brushFilterCoef = 1 - math.exp(-TAU * 2600 / sampleRate),
+		wasEngaged = false,
+	}, StarterMotor)
+end
+
+function StarterMotor:ProcessSample(state, reportedRpm)
+	local config = self.config
+	if config.enabled == false or type(state) ~= "table" then
+		self.wasEngaged = false
+		self.envelope = 0
+		self.compressionEnvelope = 0
+		self.engagementEnvelope = 0
+		self.motorRpm = 0
+		return 0
+	end
+
+	local running = state.running == true
+	local engaged = state.starter == true and not running
+	local justEngaged = engaged and not self.wasEngaged
+
+	if justEngaged then
+		self.crankPhase = 0
+		self.eventIndex = 1
+		self.compressionEnvelope = 0
+		self.engagementEnvelope = 1
+		self.motorRpm = numberOr(config.initialMotorRpm, 0)
+	end
+	self.wasEngaged = engaged
+
+	-- The starter normally stays silent for the entire drive. Skip all per-sample
+	-- envelope and oscillator work once both the motor and engagement transient
+	-- have fully faded out.
+	if not engaged and self.envelope < 0.00001 and self.engagementEnvelope < 0.00001 then
+		self.motorRpm = 0
+		self.compressionEnvelope = 0
+		return 0
+	end
+
+	local targetEnvelope = engaged and 1 or 0
+	local envelopeSeconds
+	if engaged then
+		envelopeSeconds = numberOr(config.attackSeconds, 0.045)
+	elseif running then
+		envelopeSeconds = numberOr(config.catchReleaseSeconds, 0.025)
+	else
+		envelopeSeconds = numberOr(config.releaseSeconds, 0.060)
+	end
+	self.envelope += (targetEnvelope - self.envelope) * timeAlpha(envelopeSeconds, self.sampleRate)
+
+	self.engagementEnvelope *= math.exp(-1 / (
+		math.max(0.001, numberOr(config.engagementClickDuration, 0.016)) * self.sampleRate
+	))
+
+	if not engaged and self.envelope < 0.00001 then
+		self.motorRpm = 0
+		self.compressionEnvelope = 0
+		return 0
+	end
+
+	-- Prefer actual A-Chassis crank RPM when it is reported. Some chassis versions
+	-- keep RPM at zero until combustion catches; use this car's configured estimate then.
+	local nominalCrankRpm = numberOr(config.nominalCrankRpm, 190)
+	local crankRpm = numberOr(reportedRpm, 0)
+	if crankRpm < numberOr(config.minimumTelemetryRpm, 60) then
+		crankRpm = nominalCrankRpm
+	end
+	crankRpm = clamp(
+		crankRpm,
+		numberOr(config.minimumCrankRpm, 120),
+		numberOr(config.maximumCrankRpm, 280)
+	)
+
+	local targetMotorRpm = 0
+	if engaged then
+		targetMotorRpm = clamp(
+			crankRpm * numberOr(config.motorGearReduction, 24),
+			numberOr(config.minimumMotorRpm, 3000),
+			numberOr(config.maximumMotorRpm, 7000)
+		)
+	end
+	local motorResponse = engaged
+		and numberOr(config.spinUpSeconds, 0.055)
+		or numberOr(config.spinDownSeconds, 0.035)
+	self.motorRpm += (targetMotorRpm - self.motorRpm) * timeAlpha(motorResponse, self.sampleRate)
+
+	-- Advance the crankshaft and trigger compression-load pulses at the actual
+	-- firing-order intervals. A four-stroke engine turns 6 crank degrees per RPM
+	-- per second; its generated event list already contains the engine's cadence.
+	if engaged then
+		local nextCrankPhase = self.crankPhase + crankRpm * 6 / self.sampleRate
+		if nextCrankPhase >= self.cycle then
+			nextCrankPhase %= self.cycle
+			self.eventIndex = 1
+		end
+
+		local firedCompression = false
+		while self.eventIndex <= #self.eventAngles
+			and self.eventAngles[self.eventIndex] <= nextCrankPhase do
+			firedCompression = true
+			self.eventIndex += 1
+		end
+		if firedCompression then
+			self.compressionEnvelope = 1
+		end
+		self.crankPhase = nextCrankPhase
+	end
+
+	self.compressionEnvelope *= math.exp(-1 / (
+		math.max(0.001, numberOr(config.compressionPulseDecaySeconds, 0.030)) * self.sampleRate
+	))
+
+	local rotorHz = math.max(1, self.motorRpm / 60)
+	self.motorPhase = (self.motorPhase + TAU * rotorHz / self.sampleRate) % TAU
+	self.clickPhaseA = (self.clickPhaseA + TAU * numberOr(config.engagementClickHzA, 1450) / self.sampleRate) % TAU
+	self.clickPhaseB = (self.clickPhaseB + TAU * numberOr(config.engagementClickHzB, 2380) / self.sampleRate) % TAU
+
+	-- A geared DC starter has a low rotor fundamental, commutator harmonics and
+	-- a finer pinion/flywheel mesh. Compression pulses briefly load the motor,
+	-- creating the characteristic uneven "rr-rr-rr" beneath the electric whine.
+	local compressionRatio = numberOr(config.compressionRatio, 10)
+	local compressionScale = clamp(compressionRatio / 10, 0.65, 1.35)
+	local compressionPulse = self.compressionEnvelope
+	local loadDip = 1 - compressionPulse
+		* numberOr(config.compressionLoadDepth, 0.16) * compressionScale
+
+	local motorTone =
+		math.sin(self.motorPhase) * 0.30
+		+ math.sin(self.motorPhase * 6 + 0.22) * 0.30
+		+ math.sin(self.motorPhase * 12 + 0.51) * 0.13
+		+ math.sin(self.motorPhase * 17.3 + math.sin(self.motorPhase * 0.73)) * 0.045
+
+	local gearTeeth = math.max(1, numberOr(config.gearMeshTeeth, 9))
+	local gearTone = math.sin(
+		self.motorPhase * gearTeeth + 0.12 * math.sin(self.motorPhase * 0.5)
+	) * 0.22
+
+	-- Light brush/commutator roughness keeps the starter from sounding like a
+	-- perfectly clean electronic oscillator.
+	self.noiseState = (self.noiseState * 48271) % 2147483647
+	local whiteNoise = self.noiseState / 1073741823.5 - 1
+	self.brushFilter += (whiteNoise - self.brushFilter) * self.brushFilterCoef
+	local brushTexture = self.brushFilter * 0.65 + (whiteNoise - self.brushFilter) * 0.35
+
+	local crankRadians = self.crankPhase * PI / 180
+	local compressionTone = compressionPulse * (
+		math.sin(crankRadians * self.compressionOrder + 0.30) * 0.65
+		+ math.sin(crankRadians * self.compressionOrder * 2 + 0.90) * 0.25
+	)
+
+	local clickTone = self.engagementEnvelope * (
+		math.sin(self.clickPhaseA) * 0.70
+		+ math.sin(self.clickPhaseB) * 0.30
+	)
+
+	local motorOutput =
+		motorTone * numberOr(config.motorWhineGain, 0.22) * loadDip
+		+ gearTone * numberOr(config.gearMeshGain, 0.075)
+		+ compressionTone * numberOr(config.crankPulseGain, 0.13)
+		+ brushTexture * numberOr(config.brushNoiseGain, 0.02) * loadDip
+
+	-- The solenoid engagement transient is not attenuated by the slower motor
+	-- spin-up envelope, so it remains a short, distinct click at the start.
+	local clickOutput = clickTone * numberOr(config.engagementClickGain, 0.025)
+	return (motorOutput * self.envelope + clickOutput) * numberOr(config.outputGain, 0.90)
+end
+
+return StarterMotor

@@ -21,6 +21,8 @@ return {
 		redline = 9000,
 		peakTorque = 480,
 		inertia = 0.1,
+		displacementCc = 4805,
+		compressionRatio = 12.0,
 		headerLength = 0.65,
 		collectorLength = 1.8,
 		tailLength = 0.35,
@@ -66,6 +68,39 @@ return {
 		wind = 0.9,
 		gearWhine = 0,
 		induction = "na",
+	},
+
+	-- Procedural electric starter. Values here are a sound-design baseline for the
+	-- 1LR-GUE, not published Lexus starter-motor measurements. Live A-Chassis RPM
+	-- is used when available; nominalCrankRpm is the fallback during zero-RPM crank.
+	starter = {
+		enabled = true,
+		nominalCrankRpm = 195,
+		minimumTelemetryRpm = 60,
+		catchRpmThreshold = 440,
+		minimumCrankRpm = 135,
+		maximumCrankRpm = 255,
+		-- Procedural speed mapping and mesh harmonic, not measured OEM gear dimensions.
+		motorGearReduction = 24.0,
+		minimumMotorRpm = 3000,
+		maximumMotorRpm = 6800,
+		gearMeshTeeth = 9,
+		motorWhineGain = 0.22,
+		gearMeshGain = 0.075,
+		brushNoiseGain = 0.020,
+		crankPulseGain = 0.13,
+		compressionLoadDepth = 0.18,
+		compressionPulseDecaySeconds = 0.030,
+		engagementClickGain = 0.025,
+		engagementClickDuration = 0.016,
+		engagementClickHzA = 1450,
+		engagementClickHzB = 2380,
+		attackSeconds = 0.045,
+		spinUpSeconds = 0.055,
+		spinDownSeconds = 0.035,
+		releaseSeconds = 0.060,
+		catchReleaseSeconds = 0.025,
+		outputGain = 0.90,
 	},
 
 	features = {
