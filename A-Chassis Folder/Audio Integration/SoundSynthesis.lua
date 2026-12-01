@@ -887,7 +887,7 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local engineScreamSignal = 0
 		if engineScreamGain > 0 then
 			self.engineScreamCounter += 1
-			-- The scream's center frequency rises up to 25% at high RPM; level is unchanged here.
+			-- Its center frequency follows the live engine-pitch RPM curve.
 			local screamTargetHz = clamp(rpm * engineScreamOrderHzPerRpm * enginePitchMultiplier, 650, 4000)
 			if self.engineScreamCounter % 64 == 1
 				or math.abs(screamTargetHz - self.engineScreamHz) > 90 then
@@ -1401,13 +1401,17 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		-- to overdrive the exhaust channel that already has the desired character.
 		local engineBusOutputGain = clamp(p.engineBusOutputGain or 1, 0, 2)
 		local exhaustBusOutputGain = clamp(p.exhaustBusOutputGain or 1, 0, 2)
+		local engineRpmLevel = clamp(sampleRpmCurve(p.engineLevelCurve, rpmFraction, 1), 0, 2)
+		local exhaustRpmLevel = clamp(sampleRpmCurve(p.exhaustLevelCurve, rpmFraction, 1), 0, 2)
 		-- Slightly taper level as the boosted high-RPM harmonics come in, so pitch
-		-- does not turn into a loudness increase. This trim is zero below 60% RPM.
+		-- does not turn into an uncontrolled loudness increase. This trim is zero below 60% RPM.
 		local highRpmLevelTrim = 1 - 0.10 * highRpmPitchBlend
 		-- Raise only the engine-bay bus by 30%; keep the standalone exhaust bus unchanged.
 		local engineLevelBoost = 1.30
-		local engineRawLeft = (engineLayerLeft + windLeft + tyre) * engineBusOutputGain * highRpmLevelTrim * engineLevelBoost
-		local engineRawRight = (engineLayerRight + windRight + tyre * 0.98) * engineBusOutputGain * highRpmLevelTrim * engineLevelBoost
+		local engineRawLeft = (engineLayerLeft + windLeft + tyre) * engineBusOutputGain
+			* engineRpmLevel * highRpmLevelTrim * engineLevelBoost
+		local engineRawRight = (engineLayerRight + windRight + tyre * 0.98) * engineBusOutputGain
+			* engineRpmLevel * highRpmLevelTrim * engineLevelBoost
 		-- Feed the real engine-bay bus to the rear emitter as well. The earlier
 		-- narrow scream-only copy was too quiet to survive under the exhaust.
 		-- This smooth RPM blend carries the recognizable engine voice to the rear
@@ -1421,9 +1425,9 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 			* rearEngineFeedBlend
 		local rearEngineFeedLeft = engineRawLeft * rearEngineFeedGain
 		local rearEngineFeedRight = engineRawRight * rearEngineFeedGain
-		local exhaustRawLeft = exhaustLayerLeft * exhaustBusOutputGain * highRpmLevelTrim
+		local exhaustRawLeft = exhaustLayerLeft * exhaustBusOutputGain * exhaustRpmLevel * highRpmLevelTrim
 			+ rearEngineFeedLeft
-		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain * highRpmLevelTrim
+		local exhaustRawRight = exhaustLayerRight * exhaustBusOutputGain * exhaustRpmLevel * highRpmLevelTrim
 			+ rearEngineFeedRight
 
 		if renderBuses then
