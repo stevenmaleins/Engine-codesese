@@ -187,7 +187,7 @@ local player = game:GetService("Players").LocalPlayer
 local uiOk, uiResult = pcall(function()
 	return AudioTuningUI.Start(player, tuningSettings, AudioTuningConfig, function()
 		AudioTuningConfig.Apply(params, tuningSettings)
-	end)
+	end, preset.redline)
 end)
 if uiOk then
 	tuningUiCleanup = uiResult
