@@ -64,8 +64,8 @@ Keep the updated `LFAAudio` LocalScript and `SoundSynthesis` ModuleScript in tha
 
 ### What can be tuned
 
-- **Engine:** engine-bus volume, V10 scream amount, intake resonance, engine rawness, and an RPM graph for engine pitch and rawness.
-- **Exhaust:** exhaust-bus volume, muffler amount, exhaust body, upper harmonics, and RPM graphs for exhaust pitch, rawness and upper-band detail.
+- **Engine:** engine-bus volume, V10 scream amount, intake resonance, engine rawness, and RPM graphs for the engine scream/formant pitch and rawness.
+- **Exhaust:** exhaust-bus volume, muffler amount, exhaust body, upper harmonics, and RPM graphs for exhaust pipe-resonance pitch, rawness and upper-band detail.
 - **Routing:** the RPM curve for how much engine sound is sent to the rear exhaust emitter, its maximum feed level, engine/exhaust balance, and the shared exhaust-pulse blend.
 - **General:** master level, output limiting and wind/road noise.
 
@@ -76,3 +76,6 @@ The graph's X-axis is actual RPM from 0 to the configured redline (9,000 RPM for
 The panel changes are local to the current Play session and are not automatically saved between Studio runs or replicated as a shared multiplayer setting. Click **PRINT CONFIG** to print the current Lua table in Studio's Output window. Replace the existing `AudioTuningConfig.Defaults = { ... }` block in `AudioTuningConfig.lua` with the printed block to use the same tuning on the next run.
 
 The panel only changes procedural sound parameters. It does not modify A-Chassis physics, gear ratios, torque, handling or the car's tune module.
+
+
+The engine's underlying firing rate always follows live A-Chassis RPM so it stays synchronized with the drivetrain. The engine pitch graph adjusts the RPM-tracked scream and intake formants; the exhaust pitch graph retunes the pipe resonances.
