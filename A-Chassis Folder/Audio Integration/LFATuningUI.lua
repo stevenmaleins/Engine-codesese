@@ -377,6 +377,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 		return points
 	end
 
+	local updateGraph
 	local function buildCurvePage()
 		local page = create("Frame", content, {
 			Name = "CurvesPage",
@@ -526,7 +527,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 			end)
 		end
 
-		function updateGraph()
+		updateGraph = function()
 			local curve = CURVES[currentCurveId]
 			local points = getCurvePoints(currentCurveId)
 			curveInfo.Text = curve.label .. "  •  " .. curve.description
@@ -591,7 +592,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 		return updateGraph, graph, curveInfo
 	end
 
-	local updateGraph, graphObject = buildCurvePage()
+	local _, graphObject = buildCurvePage()
 
 	local function createSliderRow(parent, spec)
 		local row = create("Frame", parent, {
