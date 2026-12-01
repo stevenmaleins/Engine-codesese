@@ -719,7 +719,19 @@ local function renderBlock(self, state, frameCount, previousState, alphaStart, a
 		local noise = self.rng:NextNumber(-1, 1)
 		local pinkNoise = nextPinkNoise(self)
 		self.audioTime += 1 / sampleRate
-		local crankStep = rpm * 6 / sampleRate
+		local crankRpmForPhase = rpm
+		local starterConfig = p.starter
+		if state.starter == true and type(starterConfig) == "table" and starterConfig.enabled ~= false then
+			if crankRpmForPhase < (tonumber(starterConfig.minimumTelemetryRpm) or 60) then
+				crankRpmForPhase = tonumber(starterConfig.nominalCrankRpm) or 190
+			end
+			crankRpmForPhase = clamp(
+				crankRpmForPhase,
+				tonumber(starterConfig.minimumCrankRpm) or 120,
+				tonumber(starterConfig.maximumCrankRpm) or 280
+			)
+		end
+		local crankStep = crankRpmForPhase * 6 / sampleRate
 		self.phase += crankStep
 		-- Combustion starts only after the runtime reports a caught/running engine.
 		-- Cranking compression and electric starter texture are handled separately.
