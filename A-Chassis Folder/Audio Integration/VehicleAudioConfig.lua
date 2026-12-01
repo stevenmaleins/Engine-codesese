@@ -80,6 +80,7 @@ return {
 		catchRpmThreshold = 440,
 		minimumCrankRpm = 135,
 		maximumCrankRpm = 255,
+		-- Procedural speed mapping and mesh harmonic, not measured OEM gear dimensions.
 		motorGearReduction = 24.0,
 		minimumMotorRpm = 3000,
 		maximumMotorRpm = 6800,
