@@ -69,7 +69,7 @@ Keep the updated `LFAAudio` LocalScript and `SoundSynthesis` ModuleScript in tha
 - **Routing:** the RPM curve for how much engine sound is sent to the rear exhaust emitter, its maximum feed level, engine/exhaust balance, and the shared exhaust-pulse blend.
 - **General:** master level, output limiting and wind/road noise.
 
-The graph's X-axis is RPM as a percentage of the configured redline. Drag each point vertically to change its value. Curve interpolation is smoothed between points. Slider and graph changes are applied to the live parameter table, so they take effect while the engine is running; restarting the audio processor is not required.
+The graph's X-axis is actual RPM from 0 to the configured redline (9,000 RPM for the LFA preset). Drag each point vertically to change its value. Curve interpolation is smoothed between points. Slider and graph changes are applied to the live parameter table, so they take effect while the engine is running; restarting the audio processor is not required.
 
 ### Keeping your tuned values
 
