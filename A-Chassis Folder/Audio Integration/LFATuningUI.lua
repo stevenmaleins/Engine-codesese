@@ -55,6 +55,38 @@ local CURVES = {
 			{x = 1.00, y = 1.25},
 		},
 	},
+	engineLevel = {
+		key = "engineLevelCurve",
+		label = "ENGINE LEVEL",
+		description = "Shapes the engine-bay output volume at each RPM, before the rear send.",
+		min = 0.00,
+		max = 2.00,
+		unit = "x",
+		color = COLORS.accent,
+		points = {
+			{x = 0.00, y = 1.00},
+			{x = 0.30, y = 1.00},
+			{x = 0.60, y = 1.00},
+			{x = 0.80, y = 1.00},
+			{x = 1.00, y = 1.00},
+		},
+	},
+	exhaustLevel = {
+		key = "exhaustLevelCurve",
+		label = "EXHAUST LEVEL",
+		description = "Shapes the original exhaust bus volume at each RPM, independently of the engine feed.",
+		min = 0.00,
+		max = 2.00,
+		unit = "x",
+		color = COLORS.accent2,
+		points = {
+			{x = 0.00, y = 1.00},
+			{x = 0.30, y = 1.00},
+			{x = 0.60, y = 1.00},
+			{x = 0.80, y = 1.00},
+			{x = 1.00, y = 1.00},
+		},
+	},
 	rearFeed = {
 		key = "rearEngineFeedCurve",
 		label = "ENGINE TO REAR",
@@ -454,12 +486,12 @@ function LFATuningUI.Start(playerGui, params, redline)
 		end
 		buildGrid()
 
-		for index = 1, 5 do
-			local id = ({"enginePitch", "exhaustPitch", "rearFeed", "scream", "exhaustDetail"})[index]
+		local curveIds = {"enginePitch", "exhaustPitch", "engineLevel", "exhaustLevel", "rearFeed", "scream", "exhaustDetail"}
+		for index, id in ipairs(curveIds) do
 			local curve = CURVES[id]
 			local button = create("TextButton", curveButtons, {
 				Name = "Curve_" .. id,
-				Size = UDim2.new(0, 160, 1, 0),
+				Size = UDim2.new(0, 115, 1, 0),
 				BackgroundColor3 = COLORS.panel2,
 				BorderSizePixel = 0,
 				Text = curve.label,
@@ -830,7 +862,7 @@ function LFATuningUI.Start(playerGui, params, redline)
 		for _, key in ipairs(scalarKeys) do
 			table.insert(lines, string.format("params.%s = %.5f", key, tonumber(params[key]) or 0))
 		end
-		local curveKeys = {"enginePitch", "exhaustPitch", "rearFeed", "scream", "exhaustDetail"}
+		local curveKeys = {"enginePitch", "exhaustPitch", "engineLevel", "exhaustLevel", "rearFeed", "scream", "exhaustDetail"}
 		for _, id in ipairs(curveKeys) do
 			local curve = CURVES[id]
 			table.insert(lines, "params." .. curve.key .. " = " .. serialiseCurve(params[curve.key]))
