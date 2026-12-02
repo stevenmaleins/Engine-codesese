@@ -59,13 +59,13 @@ Known profile fields such as launchRpm, limiter, limCut, vtec, twoStep and valve
 ### vehicle
 | Field | Type | Effect / limits |
 |---|---|---|
-| mass | number | Procedural-model input; does not change the car's physical mass. |
-| wheelRadius | positive number | Procedural-model wheel/tire input; does not change wheel physics. |
-| grip | number | Procedural model only, not A-Chassis grip. |
-| drag | number | Procedural model only, not physical drag. |
-| downforce | number | Procedural model only. |
-| brakeG | number | Procedural model only. |
-| openAir | boolean | Enables open-air behavior and suppresses cabin mix. |
+| mass | number | Copied into the parameter table but not currently an audible DSP control; does not change physical mass. |
+| wheelRadius | positive number | Carried through for compatibility; no guaranteed audible effect in the current synthesizer and no wheel-physics change. |
+| grip | number | Carried through but not currently an audible DSP control; does not change A-Chassis grip. |
+| drag | number | Carried through but not currently an audible DSP control; does not change physical drag. |
+| downforce | number | Carried through but not currently an audible DSP control. |
+| brakeG | number | Carried through but not currently an audible DSP control. |
+| openAir | boolean | Active in the current sound model: selects open-air behavior and suppresses cabin mix. |
 
 ### driveline
 - gears: required non-empty array of numeric gear ratios, usually listed from 1st gear to top gear.
@@ -193,7 +193,7 @@ Names must match the installed model. These strings do not create parts or move 
 - wind: base wind level, multiplied by sound.wind.
 - master: overall master gain; tuning.defaults.master overrides this if supplied.
 - clip: limiter/soft-clipping amount; tuning.defaults.clip overrides this if supplied.
-- tractionControl: boolean parameter for the procedural model; it does not alter A-Chassis traction-control physics.
+- tractionControl: passed through into the parameter table but not currently read by SoundSynthesis; do not expect an audible change. It never alters A-Chassis traction-control physics.
 - tunnel: boolean for additional tunnel reflections.
 These audio settings affect generated sound only.
 
