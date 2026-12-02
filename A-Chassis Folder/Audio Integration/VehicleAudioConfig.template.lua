@@ -55,15 +55,17 @@ return {
 		valveRpm = 3500,
 	},
 
-	-- VEHICLE VALUES FOR THE PROCEDURAL MODEL ONLY.
-	-- These do not modify vehicle mass, grip, drag, brakes, or other A-Chassis physics.
+	-- VEHICLE/MODEL METADATA.
+	-- Only openAir has confirmed behaviour in the current sound path; the other values
+	-- are carried through for compatibility and are not guaranteed audible controls.
+	-- None of these changes the physical vehicle or A-Chassis physics.
 	vehicle = {
-		mass = 1400,
-		wheelRadius = 0.32,
-		grip = 1.0,
-		drag = 0.32,
-		downforce = 0.0,
-		brakeG = 1.0,
+		mass = 1400, -- currently metadata/pass-through, not an audible control
+		wheelRadius = 0.32, -- currently metadata/pass-through, not an audible control
+		grip = 1.0, -- currently metadata/pass-through, not an audible control
+		drag = 0.32, -- currently metadata/pass-through, not an audible control
+		downforce = 0.0, -- currently metadata/pass-through, not an audible control
+		brakeG = 1.0, -- currently metadata/pass-through, not an audible control
 		openAir = false, -- true reduces cabin treatment and selects open-air wind behaviour
 	},
 
@@ -236,7 +238,7 @@ return {
 		wind = 0.50,
 		master = 1.0,
 		clip = 0.15,
-		tractionControl = true,
+		-- tractionControl = true, -- accepted/pass-through but not read by current synthesis
 		tunnel = false,
 	},
 
