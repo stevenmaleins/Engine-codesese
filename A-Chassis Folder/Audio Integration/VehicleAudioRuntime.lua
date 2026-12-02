@@ -330,13 +330,13 @@ heartbeatConnection = RunService.Heartbeat:Connect(function(dt)
 	local starting = startingValue and (startingValue :: any).Value == true or false
 	local chassisOn = isOnValue and (isOnValue :: any).Value == true or false
 
-	-- The starter can remain engaged briefly as RPM rises through the catch.
-	-- Use the configured idle RPM to distinguish true firing speed from starter
-	-- cranking speed; the A-Chassis Starting value remains the primary signal.
+	-- The explicit A-Chassis Starting flag is authoritative while cranking.
+	-- Some tunes report RPM above the catch threshold before Starting clears;
+	-- treating that RPM alone as a catch cuts the synthesized crank short.
 	local catchRpmThreshold = tonumber(starterConfig.catchRpmThreshold)
 		or math.max(120, (tonumber(preset.idleRpm) or 700) * 0.55)
 	local rpmConfirmsCatch = rpm >= catchRpmThreshold
-	local running = (not starting and chassisOn) or rpmConfirmsCatch
+	local running = not starting and (chassisOn or rpmConfirmsCatch)
 	local starterEngaged = starting and not running
 	local torqueLoad = math.abs(torque) / math.max(1, preset.peakTorque)
 	local load = math.clamp(math.max(throttle, torqueLoad * 0.8), 0, 1)

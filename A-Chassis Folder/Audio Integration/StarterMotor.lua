@@ -68,8 +68,11 @@ function StarterMotor.new(config, firing, cycle, sampleRate)
 		envelope = 0,
 		compressionEnvelope = 0,
 		engagementEnvelope = 0,
+		engagementElapsed = 0,
+		clickTriggered = false,
 		clickPhaseA = 0,
 		clickPhaseB = 0,
+		clickLowPhase = 0,
 		noiseState = 104729,
 		brushFilter = 0,
 		brushFilterCoef = 1 - math.exp(-TAU * 2600 / sampleRate),
@@ -84,6 +87,8 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 		self.envelope = 0
 		self.compressionEnvelope = 0
 		self.engagementEnvelope = 0
+		self.engagementElapsed = 0
+		self.clickTriggered = false
 		self.motorRpm = 0
 		return 0
 	end
@@ -96,10 +101,28 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 		self.crankPhase = 0
 		self.eventIndex = 1
 		self.compressionEnvelope = 0
-		self.engagementEnvelope = 1
+		self.engagementEnvelope = 0
+		self.engagementElapsed = 0
+		self.clickTriggered = false
 		self.motorRpm = numberOr(config.initialMotorRpm, 0)
 	end
 	self.wasEngaged = engaged
+
+	-- The LFA profile stays quiet briefly after the start request, then gives
+	-- the solenoid a clear one-shot before the motor begins turning.
+	local engagementDelay = math.max(0, numberOr(config.engagementDelaySeconds, 0))
+	if engaged and not self.clickTriggered then
+		self.engagementElapsed += 1 / self.sampleRate
+		if self.engagementElapsed >= engagementDelay then
+			self.clickTriggered = true
+			self.engagementEnvelope = 1
+			-- Fixed initial phases make the clack immediate and repeatable.
+			self.clickLowPhase = PI * 0.5
+			self.clickPhaseA = 1.05
+			self.clickPhaseB = 2.0
+		end
+	end
+	local motorEngaged = engaged and self.clickTriggered
 
 	-- The starter normally stays silent for the entire drive. Skip all per-sample
 	-- envelope and oscillator work once both the motor and engagement transient
@@ -110,20 +133,22 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 		return 0
 	end
 
-	local targetEnvelope = engaged and 1 or 0
+	local targetEnvelope = motorEngaged and 1 or 0
 	local envelopeSeconds
-	if engaged then
-		envelopeSeconds = numberOr(config.attackSeconds, 0.045)
+	if motorEngaged then
+		envelopeSeconds = numberOr(config.attackSeconds, 0.080)
 	elseif running then
 		envelopeSeconds = numberOr(config.catchReleaseSeconds, 0.025)
 	else
-		envelopeSeconds = numberOr(config.releaseSeconds, 0.060)
+		envelopeSeconds = numberOr(config.releaseSeconds, 0.100)
 	end
 	self.envelope += (targetEnvelope - self.envelope) * timeAlpha(envelopeSeconds, self.sampleRate)
 
-	self.engagementEnvelope *= math.exp(-1 / (
-		math.max(0.001, numberOr(config.engagementClickDuration, 0.016)) * self.sampleRate
-	))
+	if self.clickTriggered then
+		self.engagementEnvelope *= math.exp(-1 / (
+			math.max(0.001, numberOr(config.engagementClickDuration, 0.026)) * self.sampleRate
+		))
+	end
 
 	if not engaged and self.envelope < 0.00001 then
 		self.motorRpm = 0
@@ -145,22 +170,22 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 	)
 
 	local targetMotorRpm = 0
-	if engaged then
+	if motorEngaged then
 		targetMotorRpm = clamp(
 			crankRpm * numberOr(config.motorGearReduction, 24),
 			numberOr(config.minimumMotorRpm, 3000),
 			numberOr(config.maximumMotorRpm, 7000)
 		)
 	end
-	local motorResponse = engaged
-		and numberOr(config.spinUpSeconds, 0.055)
-		or numberOr(config.spinDownSeconds, 0.035)
+	local motorResponse = motorEngaged
+		and numberOr(config.spinUpSeconds, 0.160)
+		or numberOr(config.spinDownSeconds, 0.080)
 	self.motorRpm += (targetMotorRpm - self.motorRpm) * timeAlpha(motorResponse, self.sampleRate)
 
 	-- Advance the crankshaft and trigger compression-load pulses at the actual
 	-- firing-order intervals. A four-stroke engine turns 6 crank degrees per RPM
 	-- per second; its generated event list already contains the engine's cadence.
-	if engaged then
+	if motorEngaged then
 		local nextCrankPhase = self.crankPhase + crankRpm * 6 / self.sampleRate
 		if nextCrankPhase >= self.cycle then
 			nextCrankPhase %= self.cycle
@@ -196,19 +221,25 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 	local compressionSpeedDip = clamp(numberOr(config.compressionSpeedDip, 0.055), 0, 0.25)
 	local loadedRotorHz = rotorHz * (1 - compressionPulse * compressionSpeedDip)
 	self.motorPhase = (self.motorPhase + TAU * loadedRotorHz / self.sampleRate) % TAU
-	self.clickPhaseA = (self.clickPhaseA + TAU * numberOr(config.engagementClickHzA, 1450) / self.sampleRate) % TAU
-	self.clickPhaseB = (self.clickPhaseB + TAU * numberOr(config.engagementClickHzB, 2380) / self.sampleRate) % TAU
+	self.clickLowPhase = (self.clickLowPhase
+		+ TAU * numberOr(config.engagementClickLowHz, 520) / self.sampleRate) % TAU
+	self.clickPhaseA = (self.clickPhaseA
+		+ TAU * numberOr(config.engagementClickHzA, 1050) / self.sampleRate) % TAU
+	self.clickPhaseB = (self.clickPhaseB
+		+ TAU * numberOr(config.engagementClickHzB, 1850) / self.sampleRate) % TAU
 
+	-- Keep the electric starter's body in the low/mid band. The old strong
+	-- 6x/12x/17x partials made it sound like a high-pitched electronic whine.
 	local motorTone =
-		math.sin(self.motorPhase) * 0.30
-		+ math.sin(self.motorPhase * 6 + 0.22) * 0.30
-		+ math.sin(self.motorPhase * 12 + 0.51) * 0.13
-		+ math.sin(self.motorPhase * 17.3 + math.sin(self.motorPhase * 0.73)) * 0.045
+		math.sin(self.motorPhase) * 0.38
+		+ math.sin(self.motorPhase * 4.5 + 0.22) * 0.18
+		+ math.sin(self.motorPhase * 8 + 0.51) * 0.06
+		+ math.sin(self.motorPhase * 11.3 + math.sin(self.motorPhase * 0.73)) * 0.012
 
-	local gearTeeth = math.max(1, numberOr(config.gearMeshTeeth, 9))
+	local gearTeeth = math.max(1, numberOr(config.gearMeshTeeth, 7))
 	local gearTone = math.sin(
 		self.motorPhase * gearTeeth + 0.12 * math.sin(self.motorPhase * 0.5)
-	) * 0.22
+	) * 0.12
 
 	-- Light brush/commutator roughness keeps the starter from sounding like a
 	-- perfectly clean electronic oscillator.
@@ -224,21 +255,22 @@ function StarterMotor:ProcessSample(state, reportedRpm)
 	)
 
 	local clickTone = self.engagementEnvelope * (
-		math.sin(self.clickPhaseA) * 0.70
-		+ math.sin(self.clickPhaseB) * 0.30
+		math.sin(self.clickLowPhase) * 0.58
+		+ math.sin(self.clickPhaseA) * 0.28
+		+ math.sin(self.clickPhaseB) * 0.14
 	)
 
 	local motorOutput =
-		motorTone * numberOr(config.motorWhineGain, 0.22) * loadDip
-		+ gearTone * numberOr(config.gearMeshGain, 0.075)
-		+ compressionTone * numberOr(config.crankPulseGain, 0.13)
-		+ brushTexture * numberOr(config.brushNoiseGain, 0.02) * loadDip
+		motorTone * numberOr(config.motorWhineGain, 0.16) * loadDip
+		+ gearTone * numberOr(config.gearMeshGain, 0.05)
+		+ compressionTone * numberOr(config.crankPulseGain, 0.18)
+		+ brushTexture * numberOr(config.brushNoiseGain, 0.03) * loadDip
 
-	-- The solenoid engagement transient is not attenuated by the slower motor
-	-- spin-up envelope, so it remains a short, distinct click at the start.
-	local clickNoise = (whiteNoise - self.brushFilter) * self.engagementEnvelope
-		* numberOr(config.engagementImpactGain, 0.12)
-	local clickOutput = clickTone * numberOr(config.engagementClickGain, 0.07) + clickNoise
+	-- A broadband impact plus three short resonances makes a metallic clack,
+	-- rather than the old faint, high-frequency two-tone chirp.
+	local clickNoise = (whiteNoise * 0.45 + self.brushFilter * 0.55)
+		* self.engagementEnvelope * numberOr(config.engagementImpactGain, 0.36)
+	local clickOutput = clickTone * numberOr(config.engagementClickGain, 0.24) + clickNoise
 	return (motorOutput * self.envelope + clickOutput) * numberOr(config.outputGain, 0.90)
 end
 
